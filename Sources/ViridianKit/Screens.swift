@@ -1,257 +1,368 @@
 import SwiftUI
 
-/// What is typed, and the button that says it: or, while the agent works, the one that stops it.
+// The app's screens, laid out as Apple's guidelines for iPhone and for iPhone Duo have it:
+//
+// - By size class, never by a width or a device. Where the width is compact (any iPhone, and a Duo's outer
+//   display) there is one thing at a time: the conversations, then one of them, with its pane as a sheet.
+//   Where it is regular (a Duo opened) there is one more level beside it, as Mail has its messages beside
+//   the one that is open: the conversations beside the conversation, and its pane beside that.
+// - With the system's own containers: a navigation split view, an inspector, lists, toolbars. They collapse
+//   and expand between the two displays, make room for the fold, and put their buttons in the strip at the
+//   side where a Duo has them there. Nothing here says where a bar is.
+// - Controls float over what is read, in glass; what is read lies on the system's fills. Each toolbar item
+//   has a title and a symbol, and what is seldom wanted is the system's overflow's to hold.
+
+/// What is typed, and the button that says it: or, while the agent works, the one that stops it. It floats
+/// over the conversation, which scrolls under it.
 struct Composer: View {
     @Bindable var model: ConversationModel
     @FocusState private var typing: Bool
 
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField(model.canSay ? "Say something" : "Closed", text: $model.draft, axis: .vertical)
-                .lineLimit(1...6)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(Look.card, in: RoundedRectangle(cornerRadius: 20))
-                .focused($typing)
-                .disabled(!model.canSay)
-            if model.transcript.working && model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button {
-                    Task { await model.stop() }
-                } label: {
-                    Image(systemName: "stop.circle.fill").font(.system(size: 32))
-                }
-                .tint(Look.problem)
-                .accessibilityLabel("Stop")
-            } else {
-                Button {
-                    let words = model.draft
-                    Task { await model.say(words) }
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
-                }
-                .tint(Look.accent)
-                .disabled(!model.canSay || model.sending || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel("Send")
-            }
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.bar)
-    }
-}
-
-/// The conversation: what was said and done, with the newest in view, and the composer under it.
-struct ChatColumn: View {
-    @Bindable var model: ConversationModel
+    private var empty: Bool { model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollViewReader { reader in
-                ScrollView {
-                    TranscriptRows(transcript: model.transcript)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                    Color.clear.frame(height: 1).id("end")
-                }
-                .defaultScrollAnchor(.bottom)
-                .onChange(of: model.transcript.seq) {
-                    withAnimation(.easeOut(duration: 0.15)) { reader.scrollTo("end", anchor: .bottom) }
+        GlassEffectContainer(spacing: 8) {
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(model.canSay ? "Message" : "This conversation is closed", text: $model.draft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .lineLimit(1...6)
+                    .focused($typing)
+                    .disabled(!model.canSay)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+                if model.transcript.working && empty {
+                    Button("Stop", systemImage: "stop.fill") {
+                        Task { await model.stop() }
+                    }
+                    .tint(.red)
+                } else {
+                    Button("Send", systemImage: "arrow.up") {
+                        let words = model.draft
+                        Task { await model.say(words) }
+                    }
+                    .tint(Look.accent)
+                    .disabled(!model.canSay || model.sending || empty)
                 }
             }
-            Composer(model: model)
+            .labelStyle(.iconOnly)
+            .fontWeight(.semibold)
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
         }
     }
 }
 
-struct PaneColumn: View {
-    let model: ConversationModel
-
-    var body: some View {
-        ScrollView {
-            PaneRows(model: model)
-                .padding(14)
-        }
-        .background(Look.page)
-    }
-}
-
-/// The strip above the composer on a narrow screen: what is going on, in one line. Tapped, the pane.
-public struct PaneStrip: View {
+/// Where the pane is not beside the conversation: what is going on, in one line, over the composer. Tapped, the pane.
+struct PaneStrip: View {
     let model: ConversationModel
     let open: () -> Void
 
-    public init(model: ConversationModel, open: @escaping () -> Void) {
-        self.model = model
-        self.open = open
-    }
-
-    public var body: some View {
+    var body: some View {
         let transcript = model.transcript
         Button(action: open) {
             HStack(spacing: 8) {
                 if transcript.working {
-                    Turning()
+                    Working()
                 } else {
-                    Image(systemName: "circle.fill").font(.system(size: 7))
-                        .foregroundStyle(transcript.machine == "awake" ? Look.accent : Look.quiet)
+                    Image(systemName: "circle.fill")
+                        .font(.system(size: 8))
+                        .foregroundStyle(transcript.machine == "awake" ? AnyShapeStyle(Look.accent) : AnyShapeStyle(.tertiary))
                 }
                 Text(line(transcript))
-                    .font(.system(.caption, design: .monospaced))
+                    .font(.footnote)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Spacer()
+                Spacer(minLength: 8)
                 if !transcript.jobs.isEmpty {
-                    Chip(text: "\(transcript.jobs.count) job\(transcript.jobs.count == 1 ? "" : "s")", colour: .orange)
+                    Text(transcript.jobs.count == 1 ? "1 job" : "\(transcript.jobs.count) jobs")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.orange)
                 }
-                Image(systemName: "chevron.up").font(.caption2).foregroundStyle(Look.quiet)
+                Image(systemName: "chevron.up").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(Look.card)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Progress")
+        .buttonStyle(.glass)
+        .accessibilityLabel("Progress: \(line(transcript))")
+        .accessibilityHint("Shows what is going on")
     }
 
     private func line(_ transcript: Transcript) -> String {
         if let doing = transcript.doing { return doing.headline }
-        if transcript.working { return "thinking" }
-        if transcript.closed { return "closed" }
-        return transcript.machine == "awake" ? "idle" : "machine \(transcript.machine)"
+        if transcript.working { return "Thinking" }
+        if transcript.closed { return "Closed" }
+        switch transcript.machine {
+        case "awake": return "Machine awake"
+        case "waking": return "Machine waking"
+        default: return "Machine asleep"
+        }
     }
 }
 
-/// A conversation on screen. Wide: the conversation and its pane side by side. Narrow: the conversation,
-/// with what is going on in a strip above the composer, and the pane as a sheet over it.
+/// The conversation: what was said and done, with the newest in view, and the composer floating over its end.
+struct ChatColumn: View {
+    @Bindable var model: ConversationModel
+    /// Whether the pane is somewhere else than beside this: then a strip over the composer says what it would.
+    let showsStrip: Bool
+    let openPane: () -> Void
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                TranscriptRows(transcript: model.transcript)
+                    // A column of text is kept to a width that reads well, in the middle of what room there is.
+                    .frame(maxWidth: Look.readable)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal)
+                    .padding(.vertical, 12)
+                Color.clear.frame(height: 1).id("end")
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: model.transcript.seq) {
+                withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo("end", anchor: .bottom) }
+            }
+        }
+        .overlay {
+            if model.transcript.items.isEmpty && !model.transcript.working {
+                ContentUnavailableView(
+                    "Say What You Want Done", systemImage: "bubble.left.and.text.bubble.right",
+                    description: Text("This conversation has a machine of its own, with the Viridian tools in it. It wakes when you say something."))
+            }
+        }
+        // Not a bar of its own colour under the controls: they float, and the conversation shows through.
+        .safeAreaBar(edge: .bottom) {
+            VStack(spacing: 8) {
+                if showsStrip { PaneStrip(model: model, open: openPane) }
+                Composer(model: model)
+            }
+            .frame(maxWidth: Look.readable)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+        }
+    }
+}
+
+/// The pane: now, the plan, the jobs, what it used, what it did. A list of the system's own, grouped.
+struct PaneList: View {
+    let model: ConversationModel
+
+    var body: some View {
+        List {
+            PaneSections(model: model)
+        }
+        #if os(iOS)
+        .listStyle(.insetGrouped)
+        #endif
+    }
+}
+
+/// A conversation on screen, with its pane as an inspector: beside it where the width is regular, a sheet
+/// over it where it is compact. The system says which, and makes room for a fold.
 public struct ConversationScreen: View {
     @Bindable var model: ConversationModel
-    @State private var paneShown = false
+    let close: () -> Void
+    @Environment(\.horizontalSizeClass) private var width
+    /// Whether the pane is shown beside the conversation, where there is room: it is, until its owner hides it.
+    @State private var paneBeside = true
+    /// Whether the pane is shown as a sheet, where there is none: it is not, until its owner asks for it.
+    @State private var paneOver = false
 
-    public init(model: ConversationModel) {
+    public init(model: ConversationModel, close: @escaping () -> Void = {}) {
         self.model = model
+        self.close = close
+    }
+
+    private var beside: Bool { width == .regular }
+
+    private var paneShown: Binding<Bool> {
+        Binding(
+            get: { beside ? paneBeside : paneOver },
+            set: { shown in
+                if beside { paneBeside = shown } else { paneOver = shown }
+            })
     }
 
     public var body: some View {
-        GeometryReader { size in
-            if Width.isWide(size.size.width) {
-                HStack(spacing: 0) {
-                    ChatColumn(model: model)
-                        .frame(width: size.size.width * 0.56)
-                    Divider()
-                    PaneColumn(model: model)
-                }
-            } else {
-                VStack(spacing: 0) {
-                    ScrollViewReader { reader in
-                        ScrollView {
-                            TranscriptRows(transcript: model.transcript)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 12)
-                            Color.clear.frame(height: 1).id("end")
-                        }
-                        .defaultScrollAnchor(.bottom)
-                        .onChange(of: model.transcript.seq) {
-                            withAnimation(.easeOut(duration: 0.15)) { reader.scrollTo("end", anchor: .bottom) }
-                        }
+        ChatColumn(model: model, showsStrip: !beside || !paneBeside) { paneShown.wrappedValue = true }
+            .navigationTitle(model.title)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Progress", systemImage: "sidebar.trailing") {
+                        withAnimation { paneShown.wrappedValue.toggle() }
                     }
-                    PaneStrip(model: model) { paneShown = true }
-                    Composer(model: model)
                 }
-                .sheet(isPresented: $paneShown) {
-                    NavigationStack {
-                        PaneColumn(model: model)
-                            .navigationTitle("Progress")
-                            #if os(iOS)
-                            .navigationBarTitleDisplayMode(.inline)
-                            #endif
-                    }
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                // Seldom wanted: the system's own overflow holds it.
+                ToolbarItem(placement: .secondaryAction) {
+                    Button("Close Conversation", systemImage: "xmark.circle", role: .destructive, action: close)
+                        .disabled(!model.canSay)
                 }
             }
-        }
-        .navigationTitle(model.title)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .onAppear { model.follow() }
-        .onDisappear { model.stopFollowing() }
+            .inspector(isPresented: paneShown) {
+                PaneList(model: model)
+                    .inspectorColumnWidth(min: 260, ideal: 320, max: 420)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+            // Closed to the outer display, a pane that was beside the conversation is not thrown over it.
+            .onChange(of: width) { paneOver = false }
+            .onAppear { model.follow() }
+            .onDisappear { model.stopFollowing() }
     }
 }
 
-/// The list of conversations, and from there each one.
-public struct ConversationList: View {
+/// One conversation in the list: what it is called, and how it stands.
+struct ConversationRow: View {
+    let title: String
+    let conversation: Conversation
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).lineLimit(1)
+                Text("\(state) · \(Date(timeIntervalSince1970: conversation.updatedAt).formatted(.relative(presentation: .named)))")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        } icon: {
+            Image(systemName: symbol.name).foregroundStyle(symbol.style)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var state: String {
+        if !conversation.isOpen { return "Closed" }
+        switch conversation.machine {
+        case "awake": return "Awake"
+        case "waking": return "Waking"
+        default: return "Asleep"
+        }
+    }
+
+    /// Said as colours of their own: a list tints its rows' symbols, and how a conversation stands is not a tint.
+    private var symbol: (name: String, style: AnyShapeStyle) {
+        if !conversation.isOpen { return ("lock", AnyShapeStyle(Color.gray.opacity(0.6))) }
+        switch conversation.machine {
+        case "awake": return ("circle.fill", AnyShapeStyle(Look.accent))
+        case "waking": return ("circle.dotted", AnyShapeStyle(Color.orange))
+        default: return ("moon.fill", AnyShapeStyle(Color.gray))
+        }
+    }
+}
+
+/// The conversations and the one that is open: side by side where there is room, one after the other where
+/// there is not. A split view of the system's own.
+public struct Conversations: View {
     @Bindable var app: AppModel
-    @State private var path: [Conversation] = []
+    @State private var columns: NavigationSplitViewVisibility
+
+    public init(app: AppModel, showing columns: NavigationSplitViewVisibility? = nil) {
+        self.app = app
+        _columns = State(initialValue: columns ?? (app.opened == nil ? .all : .detailOnly))
+    }
+
+    public var body: some View {
+        // One more level than a narrow display shows, and not two: with a conversation open, that is the
+        // conversation and its pane, and the conversations are a tap away and come over it, so that
+        // nothing is squeezed and nothing jumps. With none open, they are what is shown.
+        NavigationSplitView(columnVisibility: $columns) {
+            ConversationsList(app: app)
+                #if os(iOS)
+                .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 360)
+                #endif
+        } detail: {
+            NavigationStack {
+                if let conversation = app.conversations.first(where: { $0.id == app.opened }) {
+                    ConversationScreen(model: app.model(for: conversation)) {
+                        Task { await app.close(conversation) }
+                    }
+                    // Another conversation is another screen, with its own pane and its own place.
+                    .id(conversation.id)
+                } else {
+                    ContentUnavailableView {
+                        Label("No Conversation Selected", systemImage: "bubble.left.and.text.bubble.right")
+                    } description: {
+                        Text("Choose a conversation, or start a new one.")
+                    } actions: {
+                        Button("New Conversation") { app.beginAndOpen() }.buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+        }
+        .navigationSplitViewStyle(.prominentDetail)
+        .onChange(of: app.opened) { _, opened in
+            withAnimation { columns = opened == nil ? .all : .detailOnly }
+        }
+        .task { await app.refresh() }
+    }
+}
+
+/// The conversations, as a list: the leading pane of the split view, and the whole screen where one thing
+/// is shown at a time.
+public struct ConversationsList: View {
+    @Bindable var app: AppModel
 
     public init(app: AppModel) {
         self.app = app
     }
 
     public var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                if let problem = app.problem {
-                    Text(problem).font(.footnote).foregroundStyle(Look.problem)
-                }
-                ForEach(app.conversations) { conversation in
-                    NavigationLink(value: conversation) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(conversation.title.isEmpty ? "New conversation" : conversation.title)
-                                .font(.body.weight(.medium))
-                                .lineLimit(1)
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(conversation.machine == "awake" ? Look.accent : Look.quiet.opacity(0.4))
-                                    .frame(width: 7, height: 7)
-                                Text(conversation.isOpen ? conversation.machine : "closed")
-                                Text("·")
-                                Text(Date(timeIntervalSince1970: conversation.updatedAt), style: .relative)
-                            }
-                            .font(.caption)
-                            .foregroundStyle(Look.quiet)
-                        }
-                    }
+        List(selection: $app.opened) {
+            if let problem = app.problem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            ForEach(app.conversations) { conversation in
+                ConversationRow(title: app.title(of: conversation), conversation: conversation)
+                    .tag(conversation.id)
                     .swipeActions {
                         if conversation.isOpen {
-                            Button("Close", role: .destructive) { Task { await app.close(conversation) } }
+                            Button("Close", systemImage: "xmark.circle", role: .destructive) {
+                                Task { await app.close(conversation) }
+                            }
                         }
                     }
-                }
             }
-            .overlay {
-                if app.conversations.isEmpty && !app.loading {
-                    ContentUnavailableView(
-                        "No conversations yet", systemImage: "bubble.left.and.text.bubble.right",
-                        description: Text("Each one gets a machine of its own, with the Viridian tools in it."))
-                }
-            }
-            .navigationTitle("Conversations")
-            .navigationDestination(for: Conversation.self) { conversation in
-                ConversationScreen(model: app.model(for: conversation))
-            }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        Task { if let made = await app.begin() { path = [made] } }
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                    .accessibilityLabel("New conversation")
-                }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Sign out") { app.signOut() }.font(.footnote)
-                }
-            }
-            .refreshable { await app.refresh() }
-            .task { await app.refresh() }
         }
-        .tint(Look.accent)
+        .overlay {
+            if app.conversations.isEmpty && !app.loading {
+                ContentUnavailableView {
+                    Label("No Conversations", systemImage: "bubble.left.and.text.bubble.right")
+                } description: {
+                    Text("Each one has a machine of its own, with the Viridian tools in it.")
+                } actions: {
+                    Button("New Conversation") { app.beginAndOpen() }.buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .navigationTitle("Conversations")
+        .refreshable { await app.refresh() }
+        // What acts on the list stays with the list, over its own pane.
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("New Conversation", systemImage: "square.and.pencil") { app.beginAndOpen() }
+            }
+            ToolbarItem(placement: .secondaryAction) {
+                Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    app.signOut()
+                }
+            }
+        }
     }
+
 }
 
-/// Signing in: with a code that is mailed, or with a key of an org's.
+/// Signing in: as on the website, with a code that is mailed, or with a key of an account's.
 public struct SignIn: View {
     @Bindable var app: AppModel
     @State private var email = ""
@@ -272,10 +383,12 @@ public struct SignIn: View {
         NavigationStack {
             Form {
                 if let problem = app.problem {
-                    Text(problem).font(.footnote).foregroundStyle(Look.problem)
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
                 }
                 if !orgs.isEmpty {
-                    Section("Which account") {
+                    Section("Which Account") {
                         ForEach(orgs) { org in
                             Button(org.name) {
                                 app.signIn(Credentials(service: Client.defaultService, token: token, org: org.name, email: email))
@@ -285,19 +398,20 @@ public struct SignIn: View {
                 } else {
                     Section {
                         if let waiting {
-                            Text("Let this phone in on the page that opened. It shows the code \(waiting.userCode).")
-                                .font(.footnote)
-                            Link("Open the page again", destination: waiting.page)
+                            LabeledContent("This phone's code", value: waiting.userCode)
+                            Link("Open the Page Again", destination: waiting.page)
                             Button("Cancel", role: .cancel) { self.waiting = nil }
                         } else {
-                            Button("Sign in as on the website") { Task { await website() } }.disabled(busy)
+                            Button("Continue on the Website") { Task { await website() } }
+                                .disabled(busy)
                         }
-                    } header: {
-                        Text("With Google, GitHub or email")
                     } footer: {
-                        Text("Opens the website, where you sign in as you do there and let this phone in.")
+                        Text(
+                            waiting == nil
+                                ? "Sign in there as you always do, with Google, GitHub or email, and let this phone in."
+                                : "Let this phone in on the page that opened. It shows the same code.")
                     }
-                    Section("With a code by mail") {
+                    Section("With a Code by Email") {
                         TextField("you@example.com", text: $email)
                             .textContentType(.emailAddress)
                             #if os(iOS)
@@ -306,26 +420,30 @@ public struct SignIn: View {
                             #endif
                             .autocorrectionDisabled()
                         if mailed {
-                            TextField("The code that was mailed", text: $code)
+                            TextField("The code in the email", text: $code)
                                 .textContentType(.oneTimeCode)
                                 .autocorrectionDisabled()
-                            Button("Sign in") { Task { await finish() } }.disabled(busy || code.count < 8)
+                            Button("Sign In") { Task { await finish() } }.disabled(busy || code.count < 8)
                         } else {
-                            Button("Mail me a code") { Task { await mail() } }.disabled(busy || !email.contains("@"))
+                            Button("Email Me a Code") { Task { await mail() } }.disabled(busy || !email.contains("@"))
                         }
                     }
-                    Section("Or with a key") {
+                    Section("With a Key") {
                         SecureField("vk_…", text: $key).autocorrectionDisabled()
-                        Button("Use this key") {
+                        Button("Use This Key") {
                             app.signIn(Credentials(service: Client.defaultService, token: key.trimmingCharacters(in: .whitespacesAndNewlines)))
                         }
                         .disabled(!key.hasPrefix("vk_"))
                     }
                 }
             }
+            .formStyle(.grouped)
+            // A form is not stretched across a wide display: it keeps to a width that reads well.
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+            .background(Look.grouped)
             .navigationTitle("Viridian")
         }
-        .tint(Look.accent)
     }
 
     private func mail() async {
@@ -401,16 +519,21 @@ public struct SignIn: View {
 /// The app: signing in, or the conversations.
 public struct Root: View {
     @Bindable var app: AppModel
+    private let columns: NavigationSplitViewVisibility?
 
-    public init(app: AppModel) {
+    public init(app: AppModel, showing columns: NavigationSplitViewVisibility? = nil) {
         self.app = app
+        self.columns = columns
     }
 
     public var body: some View {
-        if app.isSignedIn {
-            ConversationList(app: app)
-        } else {
-            SignIn(app: app)
+        Group {
+            if app.isSignedIn {
+                Conversations(app: app, showing: columns)
+            } else {
+                SignIn(app: app)
+            }
         }
+        .tint(Look.accent)
     }
 }

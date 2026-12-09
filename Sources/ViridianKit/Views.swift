@@ -1,123 +1,113 @@
 import SwiftUI
 
-// The look of it: few colours, the system's own type, monospace where a machine is quoted.
+// What a conversation is made of on screen: the rows of what was said and done, and the rows of the pane
+// that says what is going on. All of it is content, so none of it is glass: glass is for what floats over
+// content (the composer, the bars), and the system's own lists and fills are for what is read.
 
 enum Look {
+    /// The app's one colour of its own, used sparingly: what its owner said, and what went well.
     static let accent = Color(red: 0.13, green: 0.55, blue: 0.36)
-    static let problem = Color(red: 0.78, green: 0.22, blue: 0.20)
-    static let quiet = Color.secondary
-    static let corner: CGFloat = 14
+    /// The widest a column of text is let be: lines that are longer are hard to read.
+    static let readable: CGFloat = 720
 
-    static var card: Color {
+    /// What a grouped pane lies on.
+    static var grouped: Color {
         #if os(iOS)
-        Color(uiColor: .secondarySystemBackground)
-        #else
-        Color(nsColor: .controlBackgroundColor)
-        #endif
-    }
-
-    static var page: Color {
-        #if os(iOS)
-        Color(uiColor: .systemBackground)
+        Color(uiColor: .systemGroupedBackground)
         #else
         Color(nsColor: .windowBackgroundColor)
         #endif
     }
 }
 
-/// A screen is wide when there is room for the conversation and its pane side by side: the inner
-/// screen of an iPhone Duo, opened. Folded, and on any other iPhone held upright, it is not.
-public enum Width {
-    public static let wide: CGFloat = 600
-
-    public static func isWide(_ width: CGFloat) -> Bool { width >= wide }
+private struct DrawnStillKey: EnvironmentKey {
+    static let defaultValue = false
 }
 
-/// Something is going on: an arc that turns. Drawn here, so that it is the same wherever the app is drawn.
-struct Turning: View {
-    var size: CGFloat = 12
-    @State private var turned = false
-
-    var body: some View {
-        Circle()
-            .trim(from: 0.1, to: 0.8)
-            .stroke(Color.orange, style: StrokeStyle(lineWidth: max(1.5, size / 7), lineCap: .round))
-            .frame(width: size, height: size)
-            .rotationEffect(.degrees(turned ? 360 : 0))
-            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: turned)
-            .onAppear { turned = true }
-            .accessibilityLabel("Working")
+extension EnvironmentValues {
+    /// Whether the views are being drawn once, into a picture: nothing that only shows by moving is used.
+    public var drawnStill: Bool {
+        get { self[DrawnStillKey.self] }
+        set { self[DrawnStillKey.self] = newValue }
     }
 }
 
-/// How far along something is: a bar, filled so far.
-struct Bar: View {
-    let done: Double
-    let colour: Color
+/// Something is going on. The system's own indicator; in a picture, an arc, since that one cannot be drawn still.
+struct Working: View {
+    @Environment(\.drawnStill) private var still
 
     var body: some View {
-        GeometryReader { size in
-            ZStack(alignment: .leading) {
-                Capsule().fill(colour.opacity(0.15))
-                Capsule().fill(colour).frame(width: max(6, size.size.width * min(max(done, 0), 1)))
-            }
+        if still {
+            Circle()
+                .trim(from: 0.1, to: 0.8)
+                .stroke(.secondary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .frame(width: 14, height: 14)
+        } else {
+            ProgressView().controlSize(.small)
         }
-        .frame(height: 6)
     }
 }
 
-// What was said and done, as rows.
+// The conversation.
 
 struct SaidRow: View {
     let said: Transcript.Said
 
     var body: some View {
-        HStack {
-            Spacer(minLength: 40)
-            Text(said.text)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(Look.accent.opacity(said.had ? 0.92 : 0.6), in: RoundedRectangle(cornerRadius: Look.corner))
-                .foregroundStyle(.white)
-                .textSelection(.enabled)
-        }
+        Text(said.text)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .foregroundStyle(.white)
+            .background(Look.accent.opacity(said.had ? 1 : 0.6), in: .rect(cornerRadius: 20))
+            .textSelection(.enabled)
+            // What was said keeps to the trailing side, and leaves room on the other to say whose it is.
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.leading, 48)
+            .accessibilityLabel("You said: \(said.text)")
     }
 }
 
 struct MessageRow: View {
     let message: Transcript.Message
 
+    /// What the agent wrote, with the emphasis and code it marked: as it wrote it where that cannot be read.
+    private var marked: AttributedString {
+        let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let inline = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: inline)) ?? AttributedString(text)
+    }
+
     var body: some View {
-        Text(message.text.trimmingCharacters(in: .whitespacesAndNewlines))
-            .font(message.isThought ? .callout.italic() : .body)
-            .foregroundStyle(message.isThought ? Look.quiet : Color.primary)
+        Text(marked)
+            .font(message.isThought ? .callout : .body)
+            .italic(message.isThought)
+            .foregroundStyle(message.isThought ? .secondary : .primary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
     }
 }
 
+/// One thing the agent did: what it was, how it went, and, opened, what came of it.
 struct ToolRow: View {
     let call: Transcript.ToolCall
-    var compact = false
     @State private var opened = false
 
-    private var glyph: String {
+    private var symbol: String {
         switch call.what {
         case "edit": return "pencil"
         case "execute": return "terminal"
         case "read": return "doc.text"
         case "search": return "magnifyingglass"
-        default: return call.server == nil ? "wrench.and.screwdriver" : "bolt.horizontal"
+        default: return call.server == nil ? "wrench.and.screwdriver" : "point.3.connected.trianglepath.dotted"
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: glyph)
-                    .font(.footnote)
-                    .foregroundStyle(Look.quiet)
-                    .frame(width: 18)
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20)
                 Text(call.headline)
                     .font(.system(.footnote, design: .monospaced))
                     .lineLimit(opened ? 6 : 1)
@@ -128,28 +118,46 @@ struct ToolRow: View {
             if opened, !call.output.isEmpty {
                 Text(call.output.trimmingCharacters(in: .newlines))
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(Look.quiet)
-                    .lineLimit(compact ? 8 : 24)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(24)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 30)
                     .textSelection(.enabled)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Look.card, in: RoundedRectangle(cornerRadius: 10))
-        .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.snappy(duration: 0.15)) { opened.toggle() } }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .contentShape(.rect)
+        .onTapGesture { withAnimation(.snappy(duration: 0.2)) { opened.toggle() } }
+        .accessibilityElement(children: .combine)
         .accessibilityLabel("\(call.title.isEmpty ? call.name : call.title): \(call.headline)")
+        .accessibilityHint(call.output.isEmpty ? "" : "Shows what it printed")
     }
 
     @ViewBuilder private var status: some View {
         if call.isRunning {
-            Turning()
+            Working()
         } else if call.failed {
-            Image(systemName: "xmark.circle.fill").foregroundStyle(Look.problem).font(.footnote)
+            Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
         } else {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Look.accent).font(.footnote)
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Look.accent)
         }
+    }
+}
+
+/// Things the agent did one after another, as one group: they belong together, and read as a list.
+struct ToolGroup: View {
+    let calls: [Transcript.ToolCall]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(calls.enumerated()), id: \.element.id) { at, call in
+                if at > 0 { Divider().padding(.leading, 42) }
+                ToolRow(call: call)
+            }
+        }
+        // The system's fill: right in light and in dark, and over whatever is behind it.
+        .background(.fill.tertiary, in: .rect(cornerRadius: 16))
     }
 }
 
@@ -158,15 +166,50 @@ struct NoteRow: View {
 
     var body: some View {
         Text(note.text)
-            .font(.caption)
-            .foregroundStyle(note.isProblem ? Look.problem : Look.quiet)
+            .font(.footnote)
+            .foregroundStyle(note.isProblem ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.vertical, 2)
     }
 }
 
-/// Everything said and done in a conversation, oldest first. Not a scroll view itself, so that it can be
-/// drawn whole where it is looked at without a screen.
+/// A conversation's items as they are laid out: things done one after another are one block.
+enum Block: Identifiable {
+    case said(Transcript.Said)
+    case message(Transcript.Message)
+    case tools([Transcript.ToolCall])
+    case note(Transcript.Note)
+
+    var id: String {
+        switch self {
+        case .said(let said): return "said-\(said.n)"
+        case .message(let message): return "message-\(message.id)"
+        case .tools(let calls): return "tools-\(calls.first?.id ?? "")"
+        case .note(let note): return "note-\(note.seq)"
+        }
+    }
+
+    static func of(_ items: [Transcript.Item]) -> [Block] {
+        var blocks: [Block] = []
+        for item in items {
+            switch item {
+            case .said(let said): blocks.append(.said(said))
+            case .message(let message): blocks.append(.message(message))
+            case .note(let note): blocks.append(.note(note))
+            case .tool(let call):
+                if case .tools(let before) = blocks.last {
+                    blocks[blocks.count - 1] = .tools(before + [call])
+                } else {
+                    blocks.append(.tools([call]))
+                }
+            }
+        }
+        return blocks
+    }
+}
+
+/// Everything said and done in a conversation, oldest first. Not a scroll view itself: whoever shows it scrolls it.
 public struct TranscriptRows: View {
     let transcript: Transcript
 
@@ -175,20 +218,21 @@ public struct TranscriptRows: View {
     }
 
     public var body: some View {
-        LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(transcript.items) { item in
-                switch item {
+        LazyVStack(alignment: .leading, spacing: 14) {
+            ForEach(Block.of(transcript.items)) { block in
+                switch block {
                 case .said(let said): SaidRow(said: said)
                 case .message(let message): MessageRow(message: message)
-                case .tool(let call): ToolRow(call: call)
+                case .tools(let calls): ToolGroup(calls: calls)
                 case .note(let note): NoteRow(note: note)
                 }
             }
             if transcript.working && transcript.doing == nil {
                 HStack(spacing: 8) {
-                    Turning(size: 14)
-                    Text("Thinking").font(.footnote).foregroundStyle(Look.quiet)
+                    Working()
+                    Text("Thinking").font(.subheadline).foregroundStyle(.secondary)
                 }
+                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -196,61 +240,49 @@ public struct TranscriptRows: View {
 
 // The pane: what is going on, without reading the conversation.
 
-struct Chip: View {
-    let text: String
-    let colour: Color
-
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.medium))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(colour.opacity(0.14), in: Capsule())
-            .foregroundStyle(colour)
-    }
-}
-
-struct JobCard: View {
+/// A job the agent sent in, as a row: how far it is, and what it has found.
+struct JobRow: View {
     let id: String
     let job: Job?
     let line: String?
 
-    private var rounds: Int { job?.spec.rounds ?? 1 }
+    private var rounds: Int { max(job?.spec.rounds ?? 1, 1) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Job").font(.subheadline.weight(.semibold))
-                Text(String(id.suffix(6))).font(.system(.caption, design: .monospaced)).foregroundStyle(Look.quiet)
+                Label("Job \(String(id.suffix(6)))", systemImage: "square.stack.3d.up")
+                    .font(.subheadline.weight(.medium))
                 Spacer()
-                Chip(text: state, colour: colour)
+                Text(state.capitalized)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(colour)
             }
             if let job {
-                Bar(done: Double(min(job.roundsDone, rounds)) / Double(max(rounds, 1)), colour: colour)
+                ProgressView(value: Double(min(job.roundsDone, rounds)), total: Double(rounds))
+                    .tint(colour)
                 HStack {
                     Text("Round \(min(job.roundsDone + (job.isOver ? 0 : 1), rounds)) of \(rounds)")
                     if let agents = job.spec.agents { Text("· \(agents) agents") }
                     Spacer()
-                    if let start = job.startScore {
-                        Text(scores(start, job.bestScore)).monospacedDigit()
-                    }
+                    if let start = job.startScore { Text(scores(start, job.bestScore)).monospacedDigit() }
                 }
-                .font(.caption)
-                .foregroundStyle(Look.quiet)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             }
             if let line, !line.isEmpty {
                 Text(line.trimmingCharacters(in: .whitespaces))
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(Look.quiet)
+                    .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
         }
-        .padding(12)
-        .background(Look.card, in: RoundedRectangle(cornerRadius: Look.corner))
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 
     private var state: String {
-        guard let job else { return "…" }
+        guard let job else { return "starting" }
         if job.waiting && job.state != "succeeded" { return "waiting" }
         return job.state
     }
@@ -258,7 +290,7 @@ struct JobCard: View {
     private var colour: Color {
         switch job?.state {
         case "succeeded": return Look.accent
-        case "failed", "cancelled": return Look.problem
+        case "failed", "cancelled": return .red
         default: return .orange
         }
     }
@@ -270,8 +302,8 @@ struct JobCard: View {
     }
 }
 
-/// The pane's content, top to bottom. As `TranscriptRows`: no scroll view of its own.
-public struct PaneRows: View {
+/// The pane, as the sections of a list: now, the plan, the jobs, what it has used, what it did.
+public struct PaneSections: View {
     let model: ConversationModel
 
     public init(model: ConversationModel) {
@@ -281,84 +313,91 @@ public struct PaneRows: View {
     private var transcript: Transcript { model.transcript }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            now
-            if !transcript.plan.isEmpty { plan }
-            if !transcript.jobs.isEmpty { jobs }
-            activity
-        }
-    }
-
-    private func heading(_ text: String) -> some View {
-        Text(text.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(Look.quiet)
-    }
-
-    private var now: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Chip(text: machine.0, colour: machine.1)
-                if transcript.working { Chip(text: "working", colour: .orange) }
-                Spacer()
-                if let cost = transcript.cost {
-                    Text("\(cost) so far").font(.caption).foregroundStyle(Look.quiet)
-                }
-                if transcript.contextSize > 0 {
-                    Text("\(Int(Double(transcript.contextUsed) / Double(transcript.contextSize) * 100))% of context")
-                        .font(.caption)
-                        .foregroundStyle(Look.quiet)
-                }
+        Section("Now") {
+            LabeledContent {
+                Text(machine.word).foregroundStyle(machine.colour)
+            } label: {
+                Label("Machine", systemImage: "desktopcomputer")
             }
             if let doing = transcript.doing {
-                ToolRow(call: doing, compact: true)
-            } else if !transcript.working {
-                Text(transcript.closed ? "This conversation is closed." : "Nothing is under way.")
-                    .font(.footnote)
-                    .foregroundStyle(Look.quiet)
+                Label {
+                    Text(doing.headline)
+                        .font(.system(.footnote, design: .monospaced))
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                } icon: {
+                    Working()
+                }
+            } else if transcript.working {
+                Label { Text("Thinking") } icon: { Working() }
+            } else {
+                Label(transcript.closed ? "Closed" : "Nothing under way", systemImage: transcript.closed ? "lock" : "pause.circle")
+                    .foregroundStyle(.secondary)
             }
         }
-    }
-
-    private var machine: (String, Color) {
-        switch transcript.machine {
-        case "awake": return ("machine awake", Look.accent)
-        case "waking": return ("machine waking", .orange)
-        default: return ("machine asleep", Look.quiet)
+        if !transcript.plan.isEmpty {
+            Section("Plan") {
+                ForEach(Array(transcript.plan.enumerated()), id: \.offset) { _, entry in
+                    Label {
+                        Text(entry.text).foregroundStyle(entry.status == "completed" ? .secondary : .primary)
+                    } icon: {
+                        Image(systemName: entry.status == "completed" ? "checkmark.circle.fill" : entry.status == "in_progress" ? "circle.dotted" : "circle")
+                            .foregroundStyle(entry.status == "completed" ? Look.accent : Color.gray)
+                    }
+                }
+            }
         }
-    }
-
-    private var plan: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            heading("Plan")
-            ForEach(Array(transcript.plan.enumerated()), id: \.offset) { _, entry in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: entry.status == "completed" ? "checkmark.circle.fill" : entry.status == "in_progress" ? "circle.dotted" : "circle")
-                        .font(.footnote)
-                        .foregroundStyle(entry.status == "completed" ? Look.accent : Look.quiet)
-                    Text(entry.text).font(.footnote)
+        if !transcript.jobs.isEmpty {
+            Section("Jobs") {
+                ForEach(transcript.jobs, id: \.self) { id in
+                    JobRow(id: id, job: model.jobs[id], line: model.lastLine[id])
+                }
+            }
+        }
+        Section("Used") {
+            LabeledContent("Cost", value: transcript.cost ?? "Nothing yet")
+            LabeledContent("Machine time", value: Self.time(transcript.machineSeconds))
+            if transcript.contextSize > 0 {
+                LabeledContent("Context") {
+                    Text(Double(transcript.contextUsed) / Double(transcript.contextSize), format: .percent.precision(.fractionLength(0)))
+                }
+            }
+        }
+        Section("Activity") {
+            let calls = Array(transcript.toolCalls.reversed().prefix(40))
+            if calls.isEmpty {
+                Text("What the agent does shows up here.").foregroundStyle(.secondary)
+            }
+            ForEach(calls, id: \.id) { call in
+                Label {
+                    Text(call.headline)
+                        .font(.system(.footnote, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } icon: {
+                    if call.isRunning {
+                        Working()
+                    } else {
+                        Image(systemName: call.failed ? "xmark.circle.fill" : "checkmark.circle.fill")
+                            .foregroundStyle(call.failed ? AnyShapeStyle(.red) : AnyShapeStyle(Look.accent))
+                    }
                 }
             }
         }
     }
 
-    private var jobs: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            heading("Jobs")
-            ForEach(transcript.jobs, id: \.self) { id in
-                JobCard(id: id, job: model.jobs[id], line: model.lastLine[id])
-            }
+    private var machine: (word: String, colour: Color) {
+        switch transcript.machine {
+        case "awake": return ("Awake", Look.accent)
+        case "waking": return ("Waking", .orange)
+        default: return ("Asleep", .secondary)
         }
     }
 
-    private var activity: some View {
-        let calls = transcript.toolCalls.reversed()
-        return VStack(alignment: .leading, spacing: 6) {
-            heading("Activity")
-            if calls.isEmpty {
-                Text("Nothing yet.").font(.footnote).foregroundStyle(Look.quiet)
-            }
-            ForEach(Array(calls.prefix(40)), id: \.id) { call in
-                ToolRow(call: call, compact: true)
-            }
-        }
+    /// How long, as a person says it: seconds under a minute, then minutes, then hours and minutes.
+    static func time(_ seconds: Double) -> String {
+        guard seconds >= 1 else { return "None yet" }
+        let style = Duration.UnitsFormatStyle(allowedUnits: seconds < 60 ? [.seconds] : seconds < 3600 ? [.minutes] : [.hours, .minutes], width: .abbreviated)
+        return Duration.seconds(seconds.rounded()).formatted(style)
     }
 }

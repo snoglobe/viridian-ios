@@ -43,4 +43,25 @@ public enum Demo {
     @MainActor public static func conversation() -> ConversationModel {
         ConversationModel(demo: events(), jobs: jobs(), lines: lines)
     }
+
+    /// The app with made-up conversations: one at work, one that sleeps, one that is closed, one just begun.
+    @MainActor public static func app(selecting selected: String? = nil) -> AppModel {
+        let now = Date().timeIntervalSince1970
+        func about(_ id: String, _ title: String, _ state: String, _ machine: String, ago: Double) -> Conversation {
+            Conversation(
+                id: id, title: title, state: state, machine: machine, said: 1, had: 1, events: 0,
+                createdAt: now - ago - 600, updatedAt: now - ago)
+        }
+        let listed = [
+            about("cnv_demo", "Speed up acme/parser", "open", "awake", ago: 40),
+            about("cnv_two", "Why is the nightly eval flaky?", "open", "asleep", ago: 3 * 3600),
+            about("cnv_three", "Shrink the Docker image", "closed", "asleep", ago: 26 * 3600),
+            about("cnv_new", "", "open", "asleep", ago: 5),
+        ]
+        let working = ConversationModel(demo: events(), jobs: jobs(), lines: lines, about: listed[0])
+        let fresh = ConversationModel(demo: [], about: listed[3])
+        let made = AppModel(demo: listed, models: [working, fresh])
+        made.opened = selected
+        return made
+    }
 }

@@ -46,13 +46,34 @@ public final class AppModel {
     public private(set) var loading = false
     /// What went wrong last, in the service's own words, until something goes right.
     public var problem: String?
+    /// The conversation that is open, if one is: by its id.
+    public var opened: Conversation.ID?
     /// Whether what is signed in with is kept between launches. Off for looking at the app with made-up data.
     private let remembers: Bool
+    /// Whether the conversations are made up: then no service is asked anything.
+    private let madeUp: Bool
     private var open: [String: ConversationModel] = [:]
 
     public init(credentials: Credentials? = nil, remembers: Bool = true) {
         self.remembers = remembers
+        self.madeUp = false
         self.credentials = credentials ?? (remembers ? Keychain.load() : nil)
+    }
+
+    /// For looking at the app with made-up data: signed in as nobody, with these conversations, each as its
+    /// model has it, and no service asked anything.
+    public init(demo conversations: [Conversation], models: [ConversationModel]) {
+        self.remembers = false
+        self.madeUp = true
+        self.credentials = Credentials(service: Client.defaultService, token: "made-up")
+        self.conversations = conversations
+        self.open = Dictionary(uniqueKeysWithValues: models.map { ($0.id, $0) })
+    }
+
+    /// What a conversation is called now: as its agent has named it since, where it is open here.
+    public func title(of conversation: Conversation) -> String {
+        if let model = open[conversation.id] { return model.title }
+        return conversation.title.isEmpty ? "New Conversation" : conversation.title
     }
 
     public var client: Client { Client(credentials: credentials) }
@@ -67,6 +88,7 @@ public final class AppModel {
     public func signOut() {
         credentials = nil
         conversations = []
+        opened = nil
         open.values.forEach { $0.stopFollowing() }
         open = [:]
         if remembers { Keychain.save(nil) }
@@ -92,7 +114,7 @@ public final class AppModel {
     }
 
     public func refresh() async {
-        guard isSignedIn else { return }
+        guard isSignedIn, !madeUp else { return }
         loading = true
         defer { loading = false }
         do {
@@ -105,6 +127,7 @@ public final class AppModel {
 
     /// Begin a conversation, with what is said first if anything is.
     public func begin(saying first: String = "") async -> Conversation? {
+        guard !madeUp else { return nil }
         do {
             let made = try await client.begin()
             conversations.insert(made, at: 0)
@@ -116,7 +139,15 @@ public final class AppModel {
         }
     }
 
+    /// Begin a conversation and open it: what the buttons that say "New Conversation" do.
+    public func beginAndOpen() {
+        Task {
+            if let made = await begin() { opened = made.id }
+        }
+    }
+
     public func close(_ conversation: Conversation) async {
+        guard !madeUp else { return }
         do {
             try await client.close(conversation.id)
             open[conversation.id]?.stopFollowing()
@@ -142,6 +173,8 @@ public final class ConversationModel: Identifiable {
 
     private let client: Client
     private let refused: (Error) -> Void
+    /// Whether it is made up: then no service is asked anything.
+    private var madeUp = false
     private var following: Task<Void, Never>?
     private var watching: Task<Void, Never>?
 
@@ -153,11 +186,14 @@ public final class ConversationModel: Identifiable {
     }
 
     /// For looking at the app with made-up data: a conversation that is what these events come to.
-    public convenience init(demo events: [Event], jobs: [Job] = [], lines: [String: String] = [:]) {
-        let about = Conversation(
+    public convenience init(
+        demo events: [Event], jobs: [Job] = [], lines: [String: String] = [:], about: Conversation? = nil
+    ) {
+        let about = about ?? Conversation(
             id: "cnv_demo", title: "", state: "open", machine: "awake", said: 0, had: 0, events: events.count,
             createdAt: 0, updatedAt: 0)
         self.init(conversation: about, client: Client())
+        self.madeUp = true
         transcript.apply(events)
         self.jobs = Dictionary(uniqueKeysWithValues: jobs.map { ($0.id, $0) })
         self.lastLine = lines
@@ -165,7 +201,7 @@ public final class ConversationModel: Identifiable {
 
     public var title: String {
         if !transcript.title.isEmpty { return transcript.title }
-        return conversation.title.isEmpty ? "New conversation" : conversation.title
+        return conversation.title.isEmpty ? "New Conversation" : conversation.title
     }
 
     public var canSay: Bool { conversation.isOpen && !transcript.closed }
@@ -173,7 +209,7 @@ public final class ConversationModel: Identifiable {
     /// Read the conversation's events for as long as it is on screen: asked for, held by the service until
     /// there are more, applied, asked for again.
     public func follow() {
-        guard following == nil else { return }
+        guard following == nil, !madeUp else { return }
         following = Task { [weak self] in
             var wait = 1.0
             while !Task.isCancelled {

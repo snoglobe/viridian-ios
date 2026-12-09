@@ -1,11 +1,33 @@
 # The app
 
 Conversations with an agent that works in a machine of the conversation's own, on a phone:
-the list of them, each one with what was said and done, and a pane that says what is going
-on without reading it (what the agent is at, its plan, the jobs it sent in to Viridian, what
-it did). One column on a narrow screen, with the pane as a strip above the composer that
-opens over it; the conversation beside its pane on a wide one, which is an iPhone Duo opened
-(`Width.wide`).
+the list of them, each one with what was said and done, and a pane that says what is going on
+without reading it (what the agent is at, its plan, the jobs it sent in to Viridian, what it
+has used, what it did).
+
+It is laid out as Apple's Human Interface Guidelines have it for iPhone and for iPhone Duo
+(the pages on designing for iPhone Duo, layout, materials and split views, as they stood in
+December 2026):
+
+- **By size class, never by a width or a device.** Where the width is compact (any iPhone, a
+  Duo's outer display) there is one thing at a time: the conversations, then one of them, with
+  its pane as a sheet and a line over the composer that says what the pane would. Where it is
+  regular (a Duo opened) there is one more level beside it, and not two: with a conversation
+  open, that is the conversation and its pane, and the conversations are a tap away and come
+  over it; with none open, they are what is shown.
+- **With the system's own containers**: a navigation split view, an inspector for the pane,
+  lists, toolbars. They collapse and expand between the two displays, make room for the fold,
+  and put their buttons in the strip at the side where a Duo has them there. Nothing in the
+  app says where a bar is, and each toolbar item has a title and a symbol; what is seldom
+  wanted (closing a conversation, signing out) is the system's overflow's to hold.
+- **Controls float, in glass; what is read lies on the system's fills.** The composer and the
+  line over it are glass over the conversation, which scrolls under them; the conversation's
+  rows and the pane's are content, and are not. One colour of the app's own, used sparingly.
+- **A column of text keeps to a width that reads well**, in the middle of what room there is.
+
+Not done yet of what those pages say: an arrangement view (iOS 27.1) for the conversation and
+its pane, which divides at the fold where an inspector may not. It is left until its result can
+be looked at on the phone, since nothing here can show it.
 
 `Sources/ViridianKit` is all of it but the few lines that make it an app on an iPhone, and
 builds for the Mac too, so that it can be compiled, tested and looked at where there is no
@@ -18,8 +40,10 @@ swift test --sdk $sdk
 swift run --sdk $sdk ViridianMac --snapshot looks           # draws the screens at a Duo's sizes, with made-up data
 ```
 
-`looks/` has what that drew last. The drawings are of the content as it is laid out: what
-only a running app has (scrolling, the keyboard, a sheet) is not in them.
+`looks/` has what that drew last: the app's own screens, in windows that are never shown and
+drawn from there, at a Duo's sizes. What a Mac cannot show is what only an iPhone does: where
+a Duo puts its bars, glass over what moves under it, a split view folded into one column, the
+keyboard. So the drawings are for the structure and the content, and the phone is for the rest.
 
 Signing in is one of three: as on the website (the app asks to be let in, opens the
 website's page for that, and its user lets it in there, signed in with Google, GitHub or

@@ -1,92 +1,87 @@
 // The app on a Mac, for a machine that has no Xcode and no iPhone to run it on.
 //
-//   swift run ViridianMac --snapshot DIR    draw the screens with made-up data, at an iPhone Duo's two sizes,
-//                                           into PNG files in DIR
+//   swift run ViridianMac --snapshot DIR    draw the app with made-up data, at an iPhone Duo's sizes, into PNG
+//                                           files in DIR
 //   swift run ViridianMac --icon FILE       draw the app's icon, 1024 points square and with nothing see-through
+//   swift run ViridianMac --demo            the app in a window, with made-up data and no service
 //   swift run ViridianMac                   the app in a window (the real service, signed in as on a phone)
 //
-// The drawings are of what is said and done and of the pane, as the app lays them out. What only a
-// running app has (scrolling, the keyboard, a sheet) is not in them.
+// The drawings are the app's own screens, in windows that are never shown and drawn from there: its split
+// view, its lists, its inspector. What they cannot show is what only an iPhone does: where a Duo puts its
+// bars, glass as it looks over what moves under it, the keyboard.
 import AppKit
 import SwiftUI
 import ViridianKit
 
-/// The conversation's screen as it stands still: what a narrow or a wide screen shows, without what scrolls.
-struct Still: View {
-    let model: ConversationModel
-    let size: CGSize
+/// A window that stays where it is put: off every screen, where nobody sees it.
+final class Unseen: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
 
-    var body: some View {
-        Group {
-            if Width.isWide(size.width) {
-                HStack(spacing: 0) {
-                    column { TranscriptRows(transcript: model.transcript) }
-                        .frame(width: size.width * 0.56)
-                    Divider()
-                    VStack(alignment: .leading) {
-                        PaneRows(model: model)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(14)
-                }
-            } else {
-                column { TranscriptRows(transcript: model.transcript) }
-            }
-        }
-        .frame(width: size.width, height: size.height, alignment: .top)
-        .background(Color(nsColor: .windowBackgroundColor))
+/// Draw a view as a window of this size would show it, into a PNG file.
+@MainActor
+func picture<Shown: View>(_ view: Shown, size: CGSize, dark: Bool, into file: URL) throws {
+    let hosting = NSHostingView(rootView: view.environment(\.drawnStill, true))
+    // The window says how large the view is, and not the other way round.
+    hosting.sizingOptions = []
+    let window = Unseen(
+        contentRect: CGRect(x: -20_000, y: -20_000, width: size.width, height: size.height),
+        styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    window.titlebarAppearsTransparent = true
+    window.isReleasedWhenClosed = false
+    window.contentView = hosting
+    window.setContentSize(size)
+    // Ordered in, though off every screen: a window that is not lays out no toolbar.
+    window.orderFrontRegardless()
+    // What a screen shows settles over a few turns of the run loop: a list fills, a split view lays out.
+    for _ in 0..<12 {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
     }
-
-    private func column<Rows: View>(@ViewBuilder _ rows: () -> Rows) -> some View {
-        VStack(spacing: 0) {
-            Text(model.title).font(.headline).padding(.vertical, 10)
-            Divider()
-            VStack { rows() }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-            Spacer(minLength: 0)
-            if !Width.isWide(size.width) {
-                PaneStrip(model: model) {}
-            }
-            HStack {
-                Text("Say something").foregroundStyle(.secondary)
-                Spacer()
-                Image(systemName: "stop.circle.fill").font(.system(size: 28)).foregroundStyle(.red)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(.bar)
-        }
+    let frame = window.contentView?.superview ?? hosting
+    guard let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else {
+        throw CocoaError(.fileWriteUnknown)
     }
+    frame.cacheDisplay(in: frame.bounds, to: bitmap)
+    window.orderOut(nil)
+    guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+    try png.write(to: file)
+    print("drew \(file.lastPathComponent): \(Int(size.width)) by \(Int(size.height)) points")
 }
 
 @MainActor
 func snapshot(into directory: URL) throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let model = Demo.conversation()
-    // An iPhone Duo: folded (its outer screen), and opened (its inner one) both ways up. The inner
-    // screen's size in points is as one source has it, and is to be checked in a simulator.
-    let screens: [(String, CGSize)] = [
-        ("duo-folded", CGSize(width: 466, height: 678)),
-        ("duo-open-upright", CGSize(width: 669, height: 951)),
+    NSApplication.shared.setActivationPolicy(.accessory)
+    // An iPhone Duo opened (its inner display), both ways up: the conversations beside the one that is open,
+    // and its pane beside that. The display's size in points is as one source has it; nothing in the app
+    // goes by it.
+    let open: [(String, CGSize)] = [
         ("duo-open-sideways", CGSize(width: 951, height: 669)),
+        ("duo-open-upright", CGSize(width: 669, height: 951)),
     ]
-    for (name, size) in screens {
-        for dark in [false, true] {
-            let still = Still(model: model, size: size)
-                .environment(\.colorScheme, dark ? .dark : .light)
-            let renderer = ImageRenderer(content: still)
-            renderer.scale = 2
-            guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
-                  let bitmap = NSBitmapImageRep(data: tiff), let png = bitmap.representation(using: .png, properties: [:])
-            else {
-                print("could not draw \(name)")
-                continue
-            }
-            let file = directory.appendingPathComponent("\(name)\(dark ? "-dark" : "").png")
-            try png.write(to: file)
-            print("drew \(file.lastPathComponent): \(Int(size.width)) by \(Int(size.height)) points")
+    // Closed (its outer display), where one thing is shown at a time: the list, and then a conversation,
+    // with its pane as a sheet that is not drawn here. A Mac's split view does not fold into one column
+    // as an iPhone's does, so the two are drawn each on its own.
+    let closed = CGSize(width: 466, height: 678)
+    for dark in [false, true] {
+        let shade = dark ? "-dark" : ""
+        for (name, size) in open {
+            // With a conversation open: it and its pane, the conversations a tap away.
+            try picture(
+                Root(app: Demo.app(selecting: "cnv_demo")), size: size, dark: dark,
+                into: directory.appendingPathComponent("\(name)\(shade).png"))
         }
+        // In light only: a bare stack's background is not drawn dark from a window that is never shown.
+        guard !dark else { continue }
+        let app = Demo.app(selecting: "cnv_demo")
+        try picture(
+            NavigationStack { ConversationsList(app: Demo.app()) }, size: closed, dark: dark,
+            into: directory.appendingPathComponent("duo-closed-list.png"))
+        try picture(
+            NavigationStack { ConversationScreen(model: app.model(for: app.conversations[0])) }
+                .environment(\.horizontalSizeClass, .compact),
+            size: closed, dark: dark, into: directory.appendingPathComponent("duo-closed.png"))
     }
 }
 
@@ -149,7 +144,7 @@ func icon(into file: URL) throws {
 }
 
 struct MacApp: App {
-    @State private var app = AppModel()
+    @State private var app = CommandLine.arguments.contains("--demo") ? Demo.app() : AppModel()
 
     var body: some Scene {
         WindowGroup("Viridian") {
