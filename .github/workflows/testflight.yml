@@ -11,8 +11,11 @@
 #   secret   ASC_KEY_P8      the text of the key's .p8 file, as downloaded
 #   variable APPLE_TEAM_ID   the team's ID
 #
-# Before the first run the app has to exist in App Store Connect under the identifier in
+# Before the first upload the app has to exist in App Store Connect under the identifier in
 # project.yml: Apple lets a person make that entry and no key.
+#
+# Without the key the build still runs as far as it can: the tests, the project, and the archive,
+# which is the app compiled for an iPhone. Only the signing and the upload are left out.
 name: TestFlight
 on:
   workflow_dispatch:
@@ -25,6 +28,8 @@ jobs:
   testflight:
     runs-on: xcode-27
     timeout-minutes: 45
+    env:
+      HAS_KEY: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_KEY_P8 != '' && secrets.ASC_ISSUER_ID != '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -55,7 +60,12 @@ jobs:
             VIRIDIAN_BUILD="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: No key yet
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::Compiled and archived for iPhone. Not signed or sent to TestFlight - the repository has no App Store Connect key yet."
+
       - name: Sign it and send it to TestFlight
+        if: env.HAS_KEY == 'true'
         env:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
