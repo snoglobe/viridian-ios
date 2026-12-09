@@ -1,0 +1,228 @@
+import Foundation
+
+/// What the service said when it refused, in its own words.
+public struct ServiceError: Error, Equatable, LocalizedError, Sendable {
+    public var status: Int
+    public var code: String
+    public var message: String
+
+    public var errorDescription: String? { message }
+
+    /// The sign-in or key no longer lets anybody in: whoever holds it has to sign in again.
+    public var isSignedOut: Bool { status == 401 }
+}
+
+public struct Org: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var role: String?
+}
+
+public struct User: Codable, Hashable, Sendable {
+    public var id: String
+    public var email: String
+    public var name: String?
+}
+
+/// A job of the service's, as much of it as the pane shows.
+public struct Job: Codable, Hashable, Identifiable, Sendable {
+    public struct Spec: Codable, Hashable, Sendable {
+        public var agents: Int?
+        public var rounds: Int?
+        public var model: String?
+    }
+
+    public var id: String
+    public var state: String
+    public var reason: String?
+    public var waiting: Bool
+    public var spec: Spec
+    public var startScore: Double?
+    public var bestScore: Double?
+    public var improved: Bool
+    public var roundsDone: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, state, reason, waiting, spec, improved
+        case startScore = "start_score"
+        case bestScore = "best_score"
+        case roundsDone = "rounds_done"
+    }
+
+    public var isOver: Bool { state != "queued" && state != "running" }
+}
+
+public struct JobLine: Codable, Hashable, Sendable {
+    public var n: Int
+    public var message: String
+}
+
+/// Who the app is to the service: a key of an org's, or somebody's sign-in with the org they act in.
+public struct Credentials: Codable, Equatable, Sendable {
+    public var service: URL
+    public var token: String
+    /// The org a sign-in acts in. A key is its org's, and names none.
+    public var org: String?
+    public var email: String?
+
+    public init(service: URL, token: String, org: String? = nil, email: String? = nil) {
+        self.service = service
+        self.token = token
+        self.org = org
+        self.email = email
+    }
+
+    public var isKey: Bool { token.hasPrefix("vk_") }
+}
+
+/// The service over HTTP, as the app asks it. Each call is one request; nothing is kept here but who asks.
+public struct Client: Sendable {
+    public static let defaultService = URL(string: "https://api.viridianresear.ch")!
+
+    public var credentials: Credentials?
+    public var service: URL
+    private let session: URLSession
+
+    public init(service: URL = Client.defaultService, credentials: Credentials? = nil, session: URLSession? = nil) {
+        self.service = credentials?.service ?? service
+        self.credentials = credentials
+        if let session {
+            self.session = session
+        } else {
+            let configuration = URLSessionConfiguration.default
+            // A question for a conversation's next events is held by the service for half a minute at most.
+            configuration.timeoutIntervalForRequest = 75
+            configuration.waitsForConnectivity = true
+            self.session = URLSession(configuration: configuration)
+        }
+    }
+
+    // What every request goes through.
+
+    func request(_ method: String, _ path: String, query: [String: String] = [:], body: [String: JSONValue]? = nil)
+        async throws -> Data
+    {
+        var parts = URLComponents(url: service.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        if !query.isEmpty {
+            parts.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        }
+        var request = URLRequest(url: parts.url!)
+        request.httpMethod = method
+        if let credentials {
+            request.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
+            if let org = credentials.org, !credentials.isKey {
+                request.setValue(org, forHTTPHeaderField: "Viridian-Org")
+            }
+        }
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(body)
+        } else if method != "GET" {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data("{}".utf8)
+        }
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { throw Self.refusal(status, data) }
+        return data
+    }
+
+    static func refusal(_ status: Int, _ data: Data) -> ServiceError {
+        struct Said: Decodable {
+            struct Inner: Decodable {
+                var code: String?
+                var message: String?
+            }
+            var error: Inner
+        }
+        if let said = try? JSONDecoder().decode(Said.self, from: data) {
+            return ServiceError(
+                status: status, code: said.error.code ?? "error", message: said.error.message ?? "The service refused.")
+        }
+        return ServiceError(status: status, code: "error", message: "The service answered \(status).")
+    }
+
+    func decoded<Answer: Decodable>(_ type: Answer.Type, _ data: Data) throws -> Answer {
+        try JSONDecoder().decode(type, from: data)
+    }
+
+    // Signing in with a code that is mailed.
+
+    public func mailCode(to email: String) async throws {
+        _ = try await request("POST", "v1/auth/email/start", body: ["email": .string(email)])
+    }
+
+    /// The sign-in a mailed code gives, and the orgs its user belongs to.
+    public func signIn(email: String, code: String, device: String) async throws -> (token: String, user: User) {
+        struct Answer: Decodable {
+            var token: String
+            var user: User
+        }
+        let body: [String: JSONValue] = [
+            "email": .string(email), "code": .string(code), "kind": .string("cli"), "label": .string(device),
+        ]
+        let answer = try decoded(Answer.self, try await request("POST", "v1/auth/email/verify", body: body))
+        return (answer.token, answer.user)
+    }
+
+    public func me() async throws -> (user: User, orgs: [Org]) {
+        struct Answer: Decodable {
+            var user: User
+            var orgs: [Org]
+        }
+        let answer = try decoded(Answer.self, try await request("GET", "v1/me"))
+        return (answer.user, answer.orgs)
+    }
+
+    // Conversations.
+
+    public func conversations() async throws -> [Conversation] {
+        struct Answer: Decodable { var conversations: [Conversation] }
+        return try decoded(Answer.self, try await request("GET", "v1/conversations")).conversations
+    }
+
+    public func begin(title: String = "") async throws -> Conversation {
+        struct Answer: Decodable { var conversation: Conversation }
+        let body: [String: JSONValue] = title.isEmpty ? [:] : ["title": .string(title)]
+        return try decoded(Answer.self, try await request("POST", "v1/conversations", body: body)).conversation
+    }
+
+    public func say(_ text: String, to conversation: String) async throws {
+        _ = try await request("POST", "v1/conversations/\(conversation)/say", body: ["text": .string(text)])
+    }
+
+    public func stop(_ conversation: String) async throws {
+        _ = try await request("POST", "v1/conversations/\(conversation)/stop")
+    }
+
+    public func close(_ conversation: String) async throws {
+        _ = try await request("DELETE", "v1/conversations/\(conversation)")
+    }
+
+    /// A conversation's events after place `after`, waited for up to `wait` seconds, and how it stands.
+    public func events(of conversation: String, after: Int, wait: Double) async throws
+        -> (events: [Event], conversation: Conversation)
+    {
+        struct Answer: Decodable {
+            var events: [Event]
+            var conversation: Conversation
+        }
+        let query = ["after": String(after), "wait": String(Int(wait))]
+        let data = try await request("GET", "v1/conversations/\(conversation)/events", query: query)
+        let answer = try decoded(Answer.self, data)
+        return (answer.events, answer.conversation)
+    }
+
+    // Jobs, for the pane.
+
+    public func job(_ id: String) async throws -> Job {
+        struct Answer: Decodable { var job: Job }
+        return try decoded(Answer.self, try await request("GET", "v1/jobs/\(id)")).job
+    }
+
+    public func lines(of job: String, after: Int) async throws -> [JobLine] {
+        struct Answer: Decodable { var events: [JobLine] }
+        let data = try await request("GET", "v1/jobs/\(job)/events", query: ["after": String(after)])
+        return try decoded(Answer.self, data).events
+    }
+}
