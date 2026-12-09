@@ -19,6 +19,10 @@
 name: TestFlight
 on:
   workflow_dispatch:
+    inputs:
+      machine:
+        description: "The machine it is built on: xcode-27, or macos-26 where none of those is to be had"
+        default: xcode-27
   push:
     branches: [main]
 concurrency:
@@ -26,7 +30,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   testflight:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.machine || 'xcode-27' }}
     timeout-minutes: 45
     env:
       HAS_KEY: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_KEY_P8 != '' && secrets.ASC_ISSUER_ID != '' }}
