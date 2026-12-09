@@ -70,6 +70,11 @@ public final class AppModel {
         self.open = Dictionary(uniqueKeysWithValues: models.map { ($0.id, $0) })
     }
 
+    /// Whether a conversation's agent is at work just now, as far as the app knows: it does of one it has open.
+    public func isWorking(_ conversation: Conversation) -> Bool {
+        open[conversation.id]?.transcript.working ?? false
+    }
+
     /// What a conversation is called now: as its agent has named it since, where it is open here.
     public func title(of conversation: Conversation) -> String {
         if let model = open[conversation.id] { return model.title }

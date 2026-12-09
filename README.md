@@ -12,9 +12,13 @@ December 2026):
 - **By size class, never by a width or a device.** Where the width is compact (any iPhone, a
   Duo's outer display) there is one thing at a time: the conversations, then one of them, with
   its pane as a sheet and a line over the composer that says what the pane would. Where it is
-  regular (a Duo opened) there is one more level beside it, and not two: with a conversation
-  open, that is the conversation and its pane, and the conversations are a tap away and come
-  over it; with none open, they are what is shown.
+  regular (a Duo opened) the three are side by side: the conversations, the one that is open,
+  and its pane. Each of the two at the sides is folded away and brought back by its owner (the
+  system's own button for the conversations, a button on the pane itself and one among the
+  toolbar's for the pane), and stays as they left it the next time. Its owner asked for that,
+  with T3 Code on a Duo as the example: the list beside the open conversation.
+- **The conversations are grouped by how they stand** (a machine awake, asleep, closed), each
+  group folded away or not, and searched.
 - **With the system's own containers**: a navigation split view, an inspector for the pane,
   lists, toolbars. They collapse and expand between the two displays, make room for the fold,
   and put their buttons in the strip at the side where a Duo has them there. Nothing in the

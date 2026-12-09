@@ -67,11 +67,16 @@ func snapshot(into directory: URL) throws {
     for dark in [false, true] {
         let shade = dark ? "-dark" : ""
         for (name, size) in open {
-            // With a conversation open: it and its pane, the conversations a tap away.
+            // With the conversations folded away: the one that is open and its pane.
             try picture(
-                Root(app: Demo.app(selecting: "cnv_demo")), size: size, dark: dark,
+                Root(app: Demo.app(selecting: "cnv_demo"), showing: .detailOnly), size: size, dark: dark,
                 into: directory.appendingPathComponent("\(name)\(shade).png"))
         }
+        // All three side by side, as an opened Duo has them sideways. Wider here than a Duo is: a Mac's
+        // columns will not go as narrow as an iPhone's, and a window that cannot hold them cannot be drawn.
+        try picture(
+            Root(app: Demo.app(selecting: "cnv_demo"), showing: .all), size: CGSize(width: 1240, height: 669),
+            dark: dark, into: directory.appendingPathComponent("three-side-by-side\(shade).png"))
         // In light only: a bare stack's background is not drawn dark from a window that is never shown.
         guard !dark else { continue }
         let app = Demo.app(selecting: "cnv_demo")

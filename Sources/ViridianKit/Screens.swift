@@ -12,45 +12,62 @@ import SwiftUI
 // - Controls float over what is read, in glass; what is read lies on the system's fills. Each toolbar item
 //   has a title and a symbol, and what is seldom wanted is the system's overflow's to hold.
 
-/// What is typed, and the button that says it: or, while the agent works, the one that stops it. It floats
-/// over the conversation, which scrolls under it.
+/// What is typed, and the button that says it: or, while the agent works, the one that stops it. One box of
+/// glass that floats over the conversation, which scrolls under it.
 struct Composer: View {
     @Bindable var model: ConversationModel
     @FocusState private var typing: Bool
 
     private var empty: Bool { model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    /// What sending will do, where that is not plain: said small, under what is typed.
+    private var hint: String {
+        if !model.canSay { return "" }
+        if model.transcript.working { return "Working" }
+        return model.transcript.machine == "asleep" ? "Its machine wakes when you send" : ""
+    }
+
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField(model.canSay ? "Message" : "This conversation is closed", text: $model.draft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...6)
-                    .focused($typing)
-                    .disabled(!model.canSay)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
-                if model.transcript.working && empty {
-                    Button("Stop", systemImage: "stop.fill") {
-                        Task { await model.stop() }
+        VStack(alignment: .leading, spacing: 8) {
+            TextField(model.canSay ? "Message" : "This conversation is closed", text: $model.draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...8)
+                .focused($typing)
+                .disabled(!model.canSay)
+            HStack(spacing: 8) {
+                if model.transcript.working { Working() }
+                Text(hint)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Group {
+                    if model.transcript.working && empty {
+                        Button("Stop", systemImage: "stop.fill") {
+                            Task { await model.stop() }
+                        }
+                        .tint(.red)
+                    } else {
+                        Button("Send", systemImage: "arrow.up") {
+                            let words = model.draft
+                            Task { await model.say(words) }
+                        }
+                        .disabled(!model.canSay || model.sending || empty)
                     }
-                    .tint(.red)
-                } else {
-                    Button("Send", systemImage: "arrow.up") {
-                        let words = model.draft
-                        Task { await model.say(words) }
-                    }
-                    .tint(Look.accent)
-                    .disabled(!model.canSay || model.sending || empty)
                 }
+                .labelStyle(.iconOnly)
+                .fontWeight(.semibold)
+                // On the glass, and not glass itself: one layer of it is enough.
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.circle)
             }
-            .labelStyle(.iconOnly)
-            .fontWeight(.semibold)
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
+        .contentShape(.rect(cornerRadius: 26))
+        .onTapGesture { typing = true }
     }
 }
 
@@ -147,9 +164,11 @@ struct ChatColumn: View {
     }
 }
 
-/// The pane: now, the plan, the jobs, what it used, what it did. A list of the system's own, grouped.
+/// The pane: now, the plan, the jobs, what it used, what it did. A list of the system's own, grouped, under
+/// a line that says what it is and folds it away.
 struct PaneList: View {
     let model: ConversationModel
+    let fold: () -> Void
 
     var body: some View {
         List {
@@ -158,6 +177,19 @@ struct PaneList: View {
         #if os(iOS)
         .listStyle(.insetGrouped)
         #endif
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Text("Progress").font(.headline)
+                Spacer()
+                // Where the pane is, and not only among the buttons at the side: what folds it is on it.
+                Button("Hide Progress", systemImage: "sidebar.trailing", action: fold)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
     }
 }
 
@@ -167,8 +199,9 @@ public struct ConversationScreen: View {
     @Bindable var model: ConversationModel
     let close: () -> Void
     @Environment(\.horizontalSizeClass) private var width
-    /// Whether the pane is shown beside the conversation, where there is room: it is, until its owner hides it.
-    @State private var paneBeside = true
+    /// Whether the pane is shown beside the conversation, where there is room: it is, until its owner folds
+    /// it away, and as they left it the next time.
+    @AppStorage("pane.shown") private var paneBeside = true
     /// Whether the pane is shown as a sheet, where there is none: it is not, until its owner asks for it.
     @State private var paneOver = false
 
@@ -178,6 +211,17 @@ public struct ConversationScreen: View {
     }
 
     private var beside: Bool { width == .regular }
+
+    /// How the conversation stands, in a few words: under its title.
+    private var standing: String {
+        let transcript = model.transcript
+        if transcript.closed || !model.canSay { return "Closed" }
+        switch transcript.machine {
+        case "awake": return transcript.working ? "Machine awake · Working" : "Machine awake"
+        case "waking": return "Machine waking"
+        default: return "Machine asleep"
+        }
+    }
 
     private var paneShown: Binding<Bool> {
         Binding(
@@ -190,9 +234,9 @@ public struct ConversationScreen: View {
     public var body: some View {
         ChatColumn(model: model, showsStrip: !beside || !paneBeside) { paneShown.wrappedValue = true }
             .navigationTitle(model.title)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+            .navigationSubtitle(standing)
+            // Large, and in line with the buttons beside it: read at a glance, and no room given up for it.
+            .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Progress", systemImage: "sidebar.trailing") {
@@ -206,10 +250,12 @@ public struct ConversationScreen: View {
                 }
             }
             .inspector(isPresented: paneShown) {
-                PaneList(model: model)
-                    .inspectorColumnWidth(min: 260, ideal: 320, max: 420)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                PaneList(model: model) {
+                    withAnimation { paneShown.wrappedValue = false }
+                }
+                .inspectorColumnWidth(min: 240, ideal: 300, max: 400)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
             }
             // Closed to the outer display, a pane that was beside the conversation is not thrown over it.
             .onChange(of: width) { paneOver = false }
@@ -222,15 +268,26 @@ public struct ConversationScreen: View {
 struct ConversationRow: View {
     let title: String
     let conversation: Conversation
+    /// Whether its agent is at work just now, as far as the app knows: it does of one it has open.
+    let working: Bool
 
     var body: some View {
         Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline).lineLimit(1)
-                Text("\(state) · \(Date(timeIntervalSince1970: conversation.updatedAt).formatted(.relative(presentation: .named)))")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline).lineLimit(2)
+                HStack(spacing: 6) {
+                    if working {
+                        Working()
+                        Text("Working").foregroundStyle(.orange)
+                    } else {
+                        Text(state)
+                    }
+                    Text("·")
+                    Text(Date(timeIntervalSince1970: conversation.updatedAt).formatted(.relative(presentation: .named)))
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
         } icon: {
             Image(systemName: symbol.name).foregroundStyle(symbol.style)
@@ -259,25 +316,31 @@ struct ConversationRow: View {
     }
 }
 
-/// The conversations and the one that is open: side by side where there is room, one after the other where
-/// there is not. A split view of the system's own.
+/// The conversations, the one that is open, and its pane: three side by side where there is room, each of
+/// the two at the sides folded away or brought back by its owner; one after the other where there is not.
+/// A split view of the system's own.
 public struct Conversations: View {
     @Bindable var app: AppModel
-    @State private var columns: NavigationSplitViewVisibility
+    /// Whether the conversations are shown beside the one that is open: as their owner left it, kept between launches.
+    @AppStorage("conversations.shown") private var listShown = true
+    private let fixed: NavigationSplitViewVisibility?
 
     public init(app: AppModel, showing columns: NavigationSplitViewVisibility? = nil) {
         self.app = app
-        _columns = State(initialValue: columns ?? (app.opened == nil ? .all : .detailOnly))
+        self.fixed = columns
+    }
+
+    private var columns: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { fixed ?? (listShown ? .all : .detailOnly) },
+            set: { listShown = $0 != .detailOnly })
     }
 
     public var body: some View {
-        // One more level than a narrow display shows, and not two: with a conversation open, that is the
-        // conversation and its pane, and the conversations are a tap away and come over it, so that
-        // nothing is squeezed and nothing jumps. With none open, they are what is shown.
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView(columnVisibility: columns) {
             ConversationsList(app: app)
                 #if os(iOS)
-                .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 360)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 340)
                 #endif
         } detail: {
             NavigationStack {
@@ -298,21 +361,31 @@ public struct Conversations: View {
                 }
             }
         }
-        .navigationSplitViewStyle(.prominentDetail)
-        .onChange(of: app.opened) { _, opened in
-            withAnimation { columns = opened == nil ? .all : .detailOnly }
-        }
+        // Beside the conversation, and not over it: the conversations stay in view while one is open, until
+        // their owner folds them away with the system's own button, which brings them back too.
+        .navigationSplitViewStyle(.balanced)
         .task { await app.refresh() }
     }
 }
 
 /// The conversations, as a list: the leading pane of the split view, and the whole screen where one thing
-/// is shown at a time.
+/// is shown at a time. By how each stands: those with a machine awake, those that sleep, those that are
+/// closed, each group folded away or not, and all of it searched.
 public struct ConversationsList: View {
     @Bindable var app: AppModel
+    @State private var sought = ""
+    @AppStorage("list.awake") private var awakeShown = true
+    @AppStorage("list.asleep") private var asleepShown = true
+    @AppStorage("list.closed") private var closedShown = false
 
     public init(app: AppModel) {
         self.app = app
+    }
+
+    private func those(_ wanted: (Conversation) -> Bool) -> [Conversation] {
+        app.conversations.filter { conversation in
+            wanted(conversation) && (sought.isEmpty || app.title(of: conversation).localizedCaseInsensitiveContains(sought))
+        }
     }
 
     public var body: some View {
@@ -322,18 +395,12 @@ public struct ConversationsList: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
-            ForEach(app.conversations) { conversation in
-                ConversationRow(title: app.title(of: conversation), conversation: conversation)
-                    .tag(conversation.id)
-                    .swipeActions {
-                        if conversation.isOpen {
-                            Button("Close", systemImage: "xmark.circle", role: .destructive) {
-                                Task { await app.close(conversation) }
-                            }
-                        }
-                    }
-            }
+            group("Awake", those { $0.isOpen && $0.machine != "asleep" }, $awakeShown)
+            group("Asleep", those { $0.isOpen && $0.machine == "asleep" }, $asleepShown)
+            group("Closed", those { !$0.isOpen }, $closedShown)
         }
+        .listStyle(.sidebar)
+        .searchable(text: $sought, prompt: "Search Conversations")
         .overlay {
             if app.conversations.isEmpty && !app.loading {
                 ContentUnavailableView {
@@ -360,6 +427,34 @@ public struct ConversationsList: View {
         }
     }
 
+    /// A group of conversations that stand alike, under what they are and how many: folded away or not.
+    @ViewBuilder
+    private func group(_ name: String, _ conversations: [Conversation], _ shown: Binding<Bool>) -> some View {
+        if !conversations.isEmpty {
+            Section(isExpanded: shown) {
+                ForEach(conversations) { conversation in
+                    ConversationRow(
+                        title: app.title(of: conversation), conversation: conversation,
+                        working: app.isWorking(conversation)
+                    )
+                    .tag(conversation.id)
+                    .swipeActions {
+                        if conversation.isOpen {
+                            Button("Close", systemImage: "xmark.circle", role: .destructive) {
+                                Task { await app.close(conversation) }
+                            }
+                        }
+                    }
+                }
+            } header: {
+                HStack {
+                    Text(name)
+                    Spacer()
+                    Text(conversations.count, format: .number).monospacedDigit()
+                }
+            }
+        }
+    }
 }
 
 /// Signing in: as on the website, with a code that is mailed, or with a key of an account's.
