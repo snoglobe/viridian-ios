@@ -1,0 +1,255 @@
+import Foundation
+import Observation
+import Security
+
+/// Where the app keeps who it is to the service: the system's keychain, and nowhere else.
+public enum Keychain {
+    private static let service = "ch.viridianresear.app"
+    private static let account = "credentials"
+
+    public static func load() -> Credentials? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var found: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else {
+            return nil
+        }
+        return try? JSONDecoder().decode(Credentials.self, from: data)
+    }
+
+    public static func save(_ credentials: Credentials?) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+        guard let credentials, let data = try? JSONEncoder().encode(credentials) else { return }
+        var added = query
+        added[kSecValueData as String] = data
+        added[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(added as CFDictionary, nil)
+    }
+}
+
+/// The app as a whole: who is signed in, and their conversations.
+@MainActor
+@Observable
+public final class AppModel {
+    public private(set) var credentials: Credentials?
+    public private(set) var conversations: [Conversation] = []
+    public private(set) var loading = false
+    /// What went wrong last, in the service's own words, until something goes right.
+    public var problem: String?
+    /// Whether what is signed in with is kept between launches. Off for looking at the app with made-up data.
+    private let remembers: Bool
+    private var open: [String: ConversationModel] = [:]
+
+    public init(credentials: Credentials? = nil, remembers: Bool = true) {
+        self.remembers = remembers
+        self.credentials = credentials ?? (remembers ? Keychain.load() : nil)
+    }
+
+    public var client: Client { Client(credentials: credentials) }
+    public var isSignedIn: Bool { credentials != nil }
+
+    public func signIn(_ credentials: Credentials) {
+        self.credentials = credentials
+        if remembers { Keychain.save(credentials) }
+        problem = nil
+    }
+
+    public func signOut() {
+        credentials = nil
+        conversations = []
+        open.values.forEach { $0.stopFollowing() }
+        open = [:]
+        if remembers { Keychain.save(nil) }
+    }
+
+    /// The conversation's own model: one for each, kept for as long as the app runs.
+    public func model(for conversation: Conversation) -> ConversationModel {
+        if let found = open[conversation.id] { return found }
+        let made = ConversationModel(conversation: conversation, client: client) { [weak self] refusal in
+            self?.refused(refusal)
+        }
+        open[conversation.id] = made
+        return made
+    }
+
+    func refused(_ error: Error) {
+        if let refusal = error as? ServiceError, refusal.isSignedOut {
+            signOut()
+            problem = "You were signed out. Sign in again."
+        } else if !(error is CancellationError), (error as? URLError)?.code != .cancelled {
+            problem = error.localizedDescription
+        }
+    }
+
+    public func refresh() async {
+        guard isSignedIn else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            conversations = try await client.conversations()
+            problem = nil
+        } catch {
+            refused(error)
+        }
+    }
+
+    /// Begin a conversation, with what is said first if anything is.
+    public func begin(saying first: String = "") async -> Conversation? {
+        do {
+            let made = try await client.begin()
+            conversations.insert(made, at: 0)
+            if !first.isEmpty { await model(for: made).say(first) }
+            return made
+        } catch {
+            refused(error)
+            return nil
+        }
+    }
+
+    public func close(_ conversation: Conversation) async {
+        do {
+            try await client.close(conversation.id)
+            open[conversation.id]?.stopFollowing()
+            await refresh()
+        } catch {
+            refused(error)
+        }
+    }
+}
+
+/// One conversation as the app has it open: what its events come to, and the jobs it sent in.
+@MainActor
+@Observable
+public final class ConversationModel: Identifiable {
+    public let id: String
+    public private(set) var conversation: Conversation
+    public private(set) var transcript = Transcript()
+    public private(set) var jobs: [String: Job] = [:]
+    public private(set) var lastLine: [String: String] = [:]
+    /// What was said and is on its way to the service.
+    public private(set) var sending = false
+    public var draft = ""
+
+    private let client: Client
+    private let refused: (Error) -> Void
+    private var following: Task<Void, Never>?
+    private var watching: Task<Void, Never>?
+
+    public init(conversation: Conversation, client: Client, refused: @escaping (Error) -> Void = { _ in }) {
+        self.id = conversation.id
+        self.conversation = conversation
+        self.client = client
+        self.refused = refused
+    }
+
+    /// For looking at the app with made-up data: a conversation that is what these events come to.
+    public convenience init(demo events: [Event], jobs: [Job] = [], lines: [String: String] = [:]) {
+        let about = Conversation(
+            id: "cnv_demo", title: "", state: "open", machine: "awake", said: 0, had: 0, events: events.count,
+            createdAt: 0, updatedAt: 0)
+        self.init(conversation: about, client: Client())
+        transcript.apply(events)
+        self.jobs = Dictionary(uniqueKeysWithValues: jobs.map { ($0.id, $0) })
+        self.lastLine = lines
+    }
+
+    public var title: String {
+        if !transcript.title.isEmpty { return transcript.title }
+        return conversation.title.isEmpty ? "New conversation" : conversation.title
+    }
+
+    public var canSay: Bool { conversation.isOpen && !transcript.closed }
+
+    /// Read the conversation's events for as long as it is on screen: asked for, held by the service until
+    /// there are more, applied, asked for again.
+    public func follow() {
+        guard following == nil else { return }
+        following = Task { [weak self] in
+            var wait = 1.0
+            while !Task.isCancelled {
+                guard let self else { return }
+                do {
+                    let read = try await self.client.events(of: self.id, after: self.transcript.seq, wait: 25)
+                    self.transcript.apply(read.events)
+                    self.conversation = read.conversation
+                    self.watchJobs()
+                    wait = 1.0
+                    if !read.conversation.isOpen && read.events.isEmpty {
+                        // Closed, and all of it read: nothing more will come.
+                        return
+                    }
+                } catch {
+                    if Task.isCancelled { return }
+                    self.refused(error)
+                    try? await Task.sleep(for: .seconds(wait))
+                    wait = min(wait * 2, 20)
+                }
+            }
+        }
+    }
+
+    public func stopFollowing() {
+        following?.cancel()
+        following = nil
+        watching?.cancel()
+        watching = nil
+    }
+
+    public func say(_ text: String) async {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, !sending else { return }
+        sending = true
+        defer { sending = false }
+        do {
+            try await client.say(words, to: id)
+            if draft == text { draft = "" }
+            follow()
+        } catch {
+            refused(error)
+        }
+    }
+
+    public func stop() async {
+        do {
+            try await client.stop(id)
+        } catch {
+            refused(error)
+        }
+    }
+
+    /// Ask after the jobs the agent sent in from here, every few seconds, for as long as one is not over.
+    private func watchJobs() {
+        guard watching == nil, !transcript.jobs.isEmpty else { return }
+        watching = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                var anyOpen = false
+                for job in self.transcript.jobs {
+                    if let known = self.jobs[job], known.isOver { continue }
+                    if let now = try? await self.client.job(job) {
+                        self.jobs[job] = now
+                        anyOpen = anyOpen || !now.isOver
+                    }
+                    if let lines = try? await self.client.lines(of: job, after: 0), let last = lines.last {
+                        self.lastLine[job] = last.message
+                    }
+                }
+                if !anyOpen {
+                    self.watching = nil
+                    return
+                }
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+    }
+}
