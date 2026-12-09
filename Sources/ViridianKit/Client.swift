@@ -24,6 +24,27 @@ public struct User: Codable, Hashable, Sendable {
     public var name: String?
 }
 
+/// A sign-in that waits to be let in, as the service begins one (`POST /v1/auth/device/start`).
+public struct Waiting: Codable, Equatable, Sendable {
+    /// What the app asks with, and shows nobody.
+    public var deviceCode: String
+    /// What its user sees here and on the page, to know it is this phone they let in.
+    public var userCode: String
+    /// The page where they let it in, with the code filled in.
+    public var page: URL
+    /// Seconds between two askings, and how many seconds it can be let in for.
+    public var interval: Double
+    public var expiresIn: Double
+
+    enum CodingKeys: String, CodingKey {
+        case interval
+        case deviceCode = "device_code"
+        case userCode = "user_code"
+        case page = "verification_uri_complete"
+        case expiresIn = "expires_in"
+    }
+}
+
 /// A job of the service's, as much of it as the pane shows.
 public struct Job: Codable, Hashable, Identifiable, Sendable {
     public struct Spec: Codable, Hashable, Sendable {
@@ -163,6 +184,29 @@ public struct Client: Sendable {
         ]
         let answer = try decoded(Answer.self, try await request("POST", "v1/auth/email/verify", body: body))
         return (answer.token, answer.user)
+    }
+
+    // Signing in where its user is signed in already: on the website, with whatever they sign in with there.
+
+    /// The app's asking to be let in, once it has begun: its own code to ask with, the code its user is
+    /// shown, the page where they let it in, and how often and how long to ask.
+    public func deviceStart(label: String) async throws -> Waiting {
+        try decoded(Waiting.self, try await request("POST", "v1/auth/device/start", body: ["label": .string(label)]))
+    }
+
+    /// The sign-in, once its user has let the app in. Nil while nobody has yet.
+    public func deviceToken(_ waiting: Waiting) async throws -> (token: String, user: User)? {
+        struct Answer: Decodable {
+            var token: String
+            var user: User
+        }
+        do {
+            let body: [String: JSONValue] = ["device_code": .string(waiting.deviceCode)]
+            let answer = try decoded(Answer.self, try await request("POST", "v1/auth/device/token", body: body))
+            return (answer.token, answer.user)
+        } catch let refused as ServiceError where refused.code == "authorization_pending" {
+            return nil
+        }
     }
 
     public func me() async throws -> (user: User, orgs: [Org]) {

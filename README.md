@@ -21,6 +21,11 @@ swift run --sdk $sdk ViridianMac --snapshot looks           # draws the screens 
 `looks/` has what that drew last. The drawings are of the content as it is laid out: what
 only a running app has (scrolling, the keyboard, a sheet) is not in them.
 
+Signing in is one of three: as on the website (the app asks to be let in, opens the
+website's page for that, and its user lets it in there, signed in with Google, GitHub or
+a mailed code as they are used to), with a code that is mailed, or with a key of an
+account's.
+
 ## On an iPhone
 
 `App/` is the few lines that make it an app, its icon and its colour; `project.yml` says the

@@ -168,3 +168,35 @@ func events(_ json: String) throws -> [Event] {
     }
     #expect(said.had && last.isProblem && last.text.hasPrefix("What you said was not dealt with"))
 }
+
+@Test func aSignInThatWaitsToBeLetInIsReadAsTheServiceBeginsIt() throws {
+    let begun = try JSONDecoder().decode(Waiting.self, from: Data("""
+        {"device_code": "dev_secret", "user_code": "ABCD-EFGH", "expires_in": 600, "interval": 2,
+         "verification_uri": "https://api.viridianresear.ch/device",
+         "verification_uri_complete": "https://api.viridianresear.ch/device?user_code=ABCD-EFGH"}
+        """.utf8))
+    #expect(begun.userCode == "ABCD-EFGH" && begun.deviceCode == "dev_secret" && begun.interval == 2)
+    #expect(begun.page.absoluteString == "https://api.viridianresear.ch/device?user_code=ABCD-EFGH")
+    // While nobody has let it in, the service refuses by a name the app goes on asking at.
+    let pending = Client.refusal(400, Data(#"{"error": {"code": "authorization_pending", "message": "Ask again."}}"#.utf8))
+    #expect(pending.code == "authorization_pending" && pending.status == 400)
+}
+
+@Test func aTurnTheServiceStoppedForWantOfCreditSaysSo() throws {
+    var transcript = Transcript()
+    transcript.apply(try events("""
+        [{"seq": 1, "at": 10, "kind": "said", "n": 1, "what": "prompt", "text": "Work for a long while."},
+         {"seq": 2, "at": 11, "kind": "machine", "state": "awake", "again": false},
+         {"seq": 3, "at": 11, "kind": "turn", "state": "began", "n": 1},
+         {"seq": 4, "at": 600, "kind": "used", "u": 9, "machine_s": 600, "during": true, "amount_micros": 25000},
+         {"seq": 5, "at": 600, "kind": "said", "n": 2, "what": "stop", "why": "no_credit"},
+         {"seq": 6, "at": 601, "kind": "turn", "state": "ended", "n": 1, "stop": "cancelled"},
+         {"seq": 7, "at": 601, "kind": "had", "n": 2}]
+        """))
+    let notes = transcript.items.compactMap { item -> Transcript.Note? in
+        if case .note(let note) = item { return note }
+        return nil
+    }
+    #expect(!transcript.working && transcript.cost == "$0.0250")
+    #expect(notes.contains { $0.isProblem && $0.text.hasPrefix("Stopped: this account has no credit left") })
+}

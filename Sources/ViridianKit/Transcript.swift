@@ -135,7 +135,12 @@ public struct Transcript: Equatable, Sendable {
         case "said":
             guard let n = event.n else { return }
             if event.what == "stop" {
-                if working { note(event, "Asked to stop") }
+                if event.why == "no_credit" {
+                    // The service's own stop: what the turn had used left its account with nothing.
+                    note(event, "Stopped: this account has no credit left. Add credit on the website to go on.", problem: true)
+                } else if working {
+                    note(event, "Asked to stop")
+                }
             } else {
                 put(.said(Said(n: n, text: event.text ?? "", at: event.at, had: false)))
                 if machine == "asleep" { machine = "waking" }

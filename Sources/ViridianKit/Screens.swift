@@ -261,6 +261,8 @@ public struct SignIn: View {
     @State private var busy = false
     @State private var orgs: [Org] = []
     @State private var token = ""
+    @State private var waiting: Waiting?
+    @Environment(\.openURL) private var openURL
 
     public init(app: AppModel) {
         self.app = app
@@ -281,7 +283,21 @@ public struct SignIn: View {
                         }
                     }
                 } else {
-                    Section("With your email") {
+                    Section {
+                        if let waiting {
+                            Text("Let this phone in on the page that opened. It shows the code \(waiting.userCode).")
+                                .font(.footnote)
+                            Link("Open the page again", destination: waiting.page)
+                            Button("Cancel", role: .cancel) { self.waiting = nil }
+                        } else {
+                            Button("Sign in as on the website") { Task { await website() } }.disabled(busy)
+                        }
+                    } header: {
+                        Text("With Google, GitHub or email")
+                    } footer: {
+                        Text("Opens the website, where you sign in as you do there and let this phone in.")
+                    }
+                    Section("With a code by mail") {
                         TextField("you@example.com", text: $email)
                             .textContentType(.emailAddress)
                             #if os(iOS)
@@ -328,20 +344,58 @@ public struct SignIn: View {
         busy = true
         defer { busy = false }
         do {
-            let signedIn = try await Client().signIn(email: email, code: code, device: "Viridian for iPhone")
-            token = signedIn.token
-            let me = try await Client(credentials: Credentials(service: Client.defaultService, token: token)).me()
-            if me.orgs.count == 1, let only = me.orgs.first {
-                app.signIn(Credentials(service: Client.defaultService, token: token, org: only.name, email: email))
-            } else if me.orgs.isEmpty {
-                app.problem = "This address belongs to no account yet. Make one on the website first."
-            } else {
-                orgs = me.orgs
-            }
+            let signedIn = try await Client().signIn(email: email, code: code, device: SignIn.device)
+            try await entered(token: signedIn.token, as: signedIn.user)
         } catch {
             app.problem = error.localizedDescription
         }
     }
+
+    /// Signed in: into the one account its user has, or asked which of several.
+    private func entered(token: String, as user: User) async throws {
+        self.token = token
+        email = user.email
+        let me = try await Client(credentials: Credentials(service: Client.defaultService, token: token)).me()
+        if me.orgs.count == 1, let only = me.orgs.first {
+            app.signIn(Credentials(service: Client.defaultService, token: token, org: only.name, email: user.email))
+        } else if me.orgs.isEmpty {
+            app.problem = "This address belongs to no account yet. Make one on the website first."
+        } else {
+            orgs = me.orgs
+        }
+    }
+
+    /// Asks to be let in, opens the page where its user does that, and asks until they have: for as long
+    /// as the asking lasts, and as long as this is still the asking that is shown.
+    private func website() async {
+        busy = true
+        do {
+            let begun = try await Client().deviceStart(label: SignIn.device)
+            waiting = begun
+            busy = false
+            app.problem = nil
+            openURL(begun.page)
+            let until = Date().addingTimeInterval(begun.expiresIn)
+            while waiting == begun, Date() < until {
+                try await Task.sleep(for: .seconds(max(1, begun.interval)))
+                if let signedIn = try await Client().deviceToken(begun) {
+                    waiting = nil
+                    try await entered(token: signedIn.token, as: signedIn.user)
+                    return
+                }
+            }
+            if waiting == begun {
+                waiting = nil
+                app.problem = "Nobody let this phone in in time. Start again."
+            }
+        } catch {
+            busy = false
+            waiting = nil
+            app.problem = error.localizedDescription
+        }
+    }
+
+    static let device = "Viridian for iPhone"
 }
 
 /// The app: signing in, or the conversations.
