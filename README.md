@@ -21,6 +21,27 @@ swift run --sdk $sdk ViridianMac --snapshot looks           # draws the screens 
 `looks/` has what that drew last. The drawings are of the content as it is laid out: what
 only a running app has (scrolling, the keyboard, a sheet) is not in them.
 
-Not here yet: the iPhone target itself (`App/`, a `project.yml` for XcodeGen), which is built
-where Xcode is. The inner screen's size in points is as one source gives it (669 by 951), and
-is to be checked in a simulator.
+## On an iPhone
+
+`App/` is the few lines that make it an app, its icon and its colour; `project.yml` says the
+rest (its identifier `ch.viridianresear.app`, its version, which ways up it turns), and
+XcodeGen makes the Xcode project from that, which is why no project file is kept:
+
+```sh
+xcodegen generate                                           # needs no Xcode; building what it makes does
+swift run --sdk $sdk ViridianMac --icon App/Assets.xcassets/AppIcon.appiconset/icon-1024.png   # the icon, drawn again
+```
+
+`.github/workflows/testflight.yml` builds it where Xcode is and sends it to TestFlight, from
+which it is installed on a phone: this folder is meant to be a repository of its own (the app
+asks the service over HTTPS and needs nothing else of the platform's code). The build is not
+signed on the machine that makes it: Apple signs it for the team when it is sent, by an App
+Store Connect key the repository holds as secrets (the file's first lines name them). Before
+the first build the app has to exist in App Store Connect under its identifier, which only a
+person can do.
+
+Not shown yet: that it builds for an iPhone at all. There is no iPhone SDK on the machine it
+was written on, so what only an iPhone build compiles (a few lines under `#if os(iOS)`, and
+`App/`) has been read and not compiled, and the build's steps have not run. The inner
+screen's size in points is as one source gives it (669 by 951), and is to be checked on the
+phone.

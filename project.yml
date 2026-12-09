@@ -1,0 +1,60 @@
+# The iPhone app's Xcode project, as XcodeGen makes it (`xcodegen generate` in this folder): the
+# project file itself is not kept. The app is `App/` and the package beside it; what it is called
+# by, its version and what it may do on a phone are all here.
+#
+# VIRIDIAN_TEAM is the Apple team that signs it and VIRIDIAN_BUILD the build's number, which has to
+# go up with every build sent to TestFlight; both are given on xcodebuild's command line where it
+# is built (.github/workflows/testflight.yml).
+name: Viridian
+options:
+  bundleIdPrefix: ch.viridianresear
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    VIRIDIAN_BUILD: "1"
+    VIRIDIAN_TEAM: ""
+    CURRENT_PROJECT_VERSION: $(VIRIDIAN_BUILD)
+    DEVELOPMENT_TEAM: $(VIRIDIAN_TEAM)
+packages:
+  Viridian:
+    path: .
+targets:
+  Viridian:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - package: Viridian
+        product: ViridianKit
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Viridian
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # It speaks HTTPS and keeps its sign-in in the keychain: the system's own encryption only.
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # Upright and sideways: an iPhone Duo opened is used both ways up.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ch.viridianresear.app
+        PRODUCT_NAME: Viridian
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+    scheme: {}

@@ -2,6 +2,7 @@
 //
 //   swift run ViridianMac --snapshot DIR    draw the screens with made-up data, at an iPhone Duo's two sizes,
 //                                           into PNG files in DIR
+//   swift run ViridianMac --icon FILE       draw the app's icon, 1024 points square and with nothing see-through
 //   swift run ViridianMac                   the app in a window (the real service, signed in as on a phone)
 //
 // The drawings are of what is said and done and of the pane, as the app lays them out. What only a
@@ -89,6 +90,64 @@ func snapshot(into directory: URL) throws {
     }
 }
 
+/// The app's icon: a machine of the conversation's own (the frame), and in it something said,
+/// something answered and something being done.
+struct Icon: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(red: 0.17, green: 0.66, blue: 0.44), Color(red: 0.04, green: 0.29, blue: 0.20)],
+                startPoint: .top, endPoint: .bottom)
+            RoundedRectangle(cornerRadius: 132, style: .continuous)
+                .stroke(.white, lineWidth: 46)
+                .frame(width: 620, height: 620)
+            VStack(spacing: 62) {
+                HStack {
+                    Spacer()
+                    Capsule().fill(.white).frame(width: 250, height: 70)
+                }
+                HStack {
+                    Capsule().fill(.white.opacity(0.62)).frame(width: 360, height: 70)
+                    Spacer()
+                }
+                HStack(spacing: 30) {
+                    Capsule().fill(.white.opacity(0.62)).frame(width: 190, height: 70)
+                    Circle().fill(.white).frame(width: 70, height: 70)
+                    Spacer()
+                }
+            }
+            .frame(width: 420)
+        }
+        .frame(width: 1024, height: 1024)
+    }
+}
+
+/// An app's icon may have nothing see-through in it, not even a channel that says so.
+@MainActor
+func icon(into file: URL) throws {
+    let renderer = ImageRenderer(content: Icon())
+    renderer.scale = 1
+    let side = 1024
+    guard let drawn = renderer.cgImage,
+          let context = CGContext(
+              data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    else {
+        throw CocoaError(.fileWriteUnknown)
+    }
+    context.draw(drawn, in: CGRect(x: 0, y: 0, width: side, height: side))
+    let data = NSMutableData()
+    guard let flat = context.makeImage(),
+          let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)
+    else {
+        throw CocoaError(.fileWriteUnknown)
+    }
+    CGImageDestinationAddImage(destination, flat, nil)
+    guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
+    try (data as Data).write(to: file)
+    print("drew \(file.lastPathComponent): \(flat.width) by \(flat.height), see-through: \(flat.alphaInfo != .noneSkipLast && flat.alphaInfo != .none)")
+}
+
 struct MacApp: App {
     @State private var app = AppModel()
 
@@ -104,6 +163,10 @@ let arguments = CommandLine.arguments
 if let at = arguments.firstIndex(of: "--snapshot"), arguments.count > at + 1 {
     try MainActor.assumeIsolated {
         try snapshot(into: URL(fileURLWithPath: arguments[at + 1]))
+    }
+} else if let at = arguments.firstIndex(of: "--icon"), arguments.count > at + 1 {
+    try MainActor.assumeIsolated {
+        try icon(into: URL(fileURLWithPath: arguments[at + 1]))
     }
 } else {
     MacApp.main()
