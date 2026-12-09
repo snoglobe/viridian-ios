@@ -38,15 +38,17 @@ swift run --sdk $sdk ViridianMac --icon App/Assets.xcassets/AppIcon.appiconset/i
 ```
 
 `.github/workflows/testflight.yml` builds it where Xcode is and sends it to TestFlight, from
-which it is installed on a phone: this folder is meant to be a repository of its own (the app
-asks the service over HTTPS and needs nothing else of the platform's code). The build is not
-signed on the machine that makes it: Apple signs it for the team when it is sent, by an App
-Store Connect key the repository holds as secrets (the file's first lines name them). Before
-the first build the app has to exist in App Store Connect under its identifier, which only a
-person can do.
+which it is installed on a phone. This folder is a repository of its own for that
+(`snoglobe/viridian-ios`, public, since GitHub gives a private one of a personal account no
+Mac machine): the app asks the service over HTTPS and needs nothing else of the platform's
+code. The build is not signed on the machine that makes it: Apple signs it for the team when
+it is sent, by an App Store Connect key the repository holds as secrets (the file's first
+lines name them). A push builds and sends; a change to this file, to the drawings or to the
+build's own description does not.
 
-Not shown yet: that it builds for an iPhone at all. There is no iPhone SDK on the machine it
-was written on, so what only an iPhone build compiles (a few lines under `#if os(iOS)`, and
-`App/`) has been read and not compiled, and the build's steps have not run. The inner
+It was built for the first time on 2026-12-09, with Xcode 27.1: the tests, the project, the
+archive and the upload all went through at the first run, Apple took the build as valid, and
+it was installed from TestFlight the same hour. What only an iPhone build compiles (a few
+lines under `#if os(iOS)`, and `App/`) had been read and not compiled until then. The inner
 screen's size in points is as one source gives it (669 by 951), and is to be checked on the
 phone.

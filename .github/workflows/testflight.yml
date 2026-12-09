@@ -25,6 +25,8 @@ on:
         default: xcode-27
   push:
     branches: [main]
+    # Every build that is sent is a new one on its testers' phones: not for a change to what is only read.
+    paths-ignore: ["README.md", "looks/**", ".github/**"]
 concurrency:
   group: testflight
   cancel-in-progress: false
