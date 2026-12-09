@@ -98,11 +98,19 @@ public struct Event: Codable, Hashable, Sendable {
     public var used: Int?
     public var size: Int?
     public var entries: [PlanEntry]?
+    /// Of `used`: how long the conversation had its machine, in seconds, and what that and its model's
+    /// tokens came to, in millionths of a dollar. No amount where the service sells nothing.
+    public var machineS: Double?
+    public var amountMicros: Int?
+    /// Of `had`: the thing said was dealt with by failing, its machine having come to nothing (`why`).
+    public var failed: Bool?
 
     enum CodingKeys: String, CodingKey {
         case seq, at, kind, id, text, n, what, state, stop, error, again, why
-        case name, title, status, input, output, server, tool, used, size, entries
+        case name, title, status, input, output, server, tool, used, size, entries, failed
         case exitCode = "exit_code"
+        case machineS = "machine_s"
+        case amountMicros = "amount_micros"
     }
 
     public init(seq: Int, at: Double = 0, kind: String) {

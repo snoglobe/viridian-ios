@@ -299,6 +299,9 @@ public struct PaneRows: View {
                 Chip(text: machine.0, colour: machine.1)
                 if transcript.working { Chip(text: "working", colour: .orange) }
                 Spacer()
+                if let cost = transcript.cost {
+                    Text("\(cost) so far").font(.caption).foregroundStyle(Look.quiet)
+                }
                 if transcript.contextSize > 0 {
                     Text("\(Int(Double(transcript.contextUsed) / Double(transcript.contextSize) * 100))% of context")
                         .font(.caption)

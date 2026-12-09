@@ -23,7 +23,9 @@ public enum Demo {
          {"seq": 12, "at": 1796800022, "kind": "text", "id": "m3", "text": "The job is in: 4 agents, 3 rounds. I'll check on it while I read the lexer."},
          {"seq": 13, "at": 1796800023, "kind": "context", "used": 18400, "size": 262144},
          {"seq": 14, "at": 1796800024, "kind": "tool", "id": "t4", "name": "shell", "title": "Running", "what": "execute", "status": "in_progress",
-          "input": {"action": "run", "command": "python -m pytest tests/test_lexer.py -q"}, "output": "........................"}]
+          "input": {"action": "run", "command": "python -m pytest tests/test_lexer.py -q"}, "output": "........................"},
+         {"seq": 15, "at": 1796800025, "kind": "used", "u": 29574425, "prompt_tokens": 61200, "cached_prompt_tokens": 42800,
+          "sampled_tokens": 2100, "machine_s": 600.0, "amount_micros": 61400}]
         """#
         return (try? JSONDecoder().decode([Event].self, from: Data(json.utf8))) ?? []
     }

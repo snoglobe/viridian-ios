@@ -125,3 +125,46 @@ func events(_ json: String) throws -> [Event] {
     #expect(refusal.code == "not_enabled" && refusal.message.hasPrefix("conversations are not") && !refusal.isSignedOut)
     #expect(Client.refusal(401, Data("nothing".utf8)).isSignedOut)
 }
+
+@Test func whatAConversationUsedIsAddedUpAndSaidAsMoney() throws {
+    var transcript = Transcript()
+    // Nothing said what it came to: nothing is shown, and that is not the same as nothing owed.
+    transcript.apply(try events("""
+        [{"seq": 1, "at": 10, "kind": "used", "u": 5, "prompt_tokens": 900, "cached_prompt_tokens": 0,
+          "sampled_tokens": 40, "machine_s": 12.5}]
+        """))
+    #expect(transcript.cost == nil && transcript.machineSeconds == 12.5)
+    transcript.apply(try events("""
+        [{"seq": 2, "at": 11, "kind": "used", "u": 6, "prompt_tokens": 1988, "cached_prompt_tokens": 1200,
+          "sampled_tokens": 77, "machine_s": 30, "amount_micros": 1250},
+         {"seq": 3, "at": 12, "kind": "used", "u": 7, "prompt_tokens": 0, "cached_prompt_tokens": 0,
+          "sampled_tokens": 0, "machine_s": 900, "amount_micros": 25000}]
+        """))
+    #expect(transcript.costMicros == 26250 && transcript.cost == "$0.0263" && transcript.machineSeconds == 942.5)
+    transcript.apply(try events("""
+        [{"seq": 4, "at": 13, "kind": "used", "u": 8, "machine_s": 1, "amount_micros": 2000000}]
+        """))
+    #expect(transcript.cost == "$2.03" && transcript.items.isEmpty)
+    // Just under a dollar is a dollar, and not ten thousand ten-thousandths.
+    transcript = Transcript()
+    transcript.apply(try events(#"[{"seq": 1, "at": 1, "kind": "used", "u": 1, "amount_micros": 999960}]"#))
+    #expect(transcript.cost == "$1.00")
+}
+
+@Test func whatWasSaidToAMachineThatCouldNotBeStartedIsSaidNotToHaveBeenDealtWith() throws {
+    var transcript = Transcript()
+    transcript.apply(try events("""
+        [{"seq": 1, "at": 10, "kind": "said", "n": 1, "what": "prompt", "text": "Write a note."},
+         {"seq": 2, "at": 11, "kind": "machine", "state": "lost", "why": "the harness opened no session"},
+         {"seq": 3, "at": 12, "kind": "machine", "state": "asleep"},
+         {"seq": 4, "at": 40, "kind": "machine", "state": "lost", "why": "the harness opened no session"},
+         {"seq": 5, "at": 40, "kind": "had", "n": 1, "failed": true, "why": "the harness opened no session"},
+         {"seq": 6, "at": 41, "kind": "machine", "state": "asleep"}]
+        """))
+    #expect(!transcript.working && transcript.machine == "asleep")
+    guard case .said(let said) = transcript.items[0], case .note(let last) = transcript.items.last else {
+        Issue.record("what was said comes first, and a note that it was not dealt with last")
+        return
+    }
+    #expect(said.had && last.isProblem && last.text.hasPrefix("What you said was not dealt with"))
+}

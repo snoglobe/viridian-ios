@@ -86,6 +86,10 @@ public struct Transcript: Equatable, Sendable {
     public private(set) var closed = false
     public private(set) var contextUsed = 0
     public private(set) var contextSize = 0
+    /// What the conversation has come to so far, in millionths of a dollar: nil where nothing said so.
+    public private(set) var costMicros: Int?
+    /// How long it has had a machine so far, in seconds.
+    public private(set) var machineSeconds = 0.0
     public private(set) var plan: [PlanEntry] = []
     /// The ids of the jobs the agent sent in to the service from this conversation, oldest first.
     public private(set) var jobs: [String] = []
@@ -186,6 +190,11 @@ public struct Transcript: Equatable, Sendable {
                     items[at] = .said(said)
                 }
             }
+            if event.failed == true {
+                // Its machine could not be started, and is tried no more until something else is said.
+                working = false
+                note(event, "What you said was not dealt with: its machine could not be started. Say it again to try once more.", problem: true)
+            }
         case "machine":
             switch event.state {
             case "awake":
@@ -206,6 +215,9 @@ public struct Transcript: Equatable, Sendable {
             contextSize = event.size ?? contextSize
         case "plan":
             plan = event.entries ?? []
+        case "used":
+            machineSeconds += event.machineS ?? 0
+            if let amount = event.amountMicros { costMicros = (costMicros ?? 0) + amount }
         case "closed":
             closed = true
             working = false
@@ -213,6 +225,16 @@ public struct Transcript: Equatable, Sendable {
         default:
             break
         }
+    }
+
+    /// What it has come to, as a person reads money: to the cent from a dollar up, and finer under it.
+    /// In whole numbers throughout: money is not rounded by way of a fraction that cannot be written.
+    public var cost: String? {
+        guard let micros = costMicros else { return nil }
+        let fine = (micros + 50) / 100
+        if fine < 10_000 { return String(format: "$0.%04d", fine) }
+        let cents = (micros + 5_000) / 10_000
+        return String(format: "$%d.%02d", cents / 100, cents % 100)
     }
 
     /// The id of a job in what `submit_job` answered: the service's tool answers with the job as JSON.
