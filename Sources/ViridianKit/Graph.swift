@@ -264,11 +264,15 @@ public struct Trace: Equatable, Sendable {
                     items.append(.note(.init(seq: at, text: text, isProblem: false)))
                 }
             default:
-                if spoken {
-                    // The harness's own words, between the model's: as a note, since nobody said them here.
+                if !spoken {
+                    if !text.isEmpty { asked.append(text) }
+                } else if text.count <= 80 {
+                    // The harness's own words, between the model's: a line, as a note.
                     items.append(.note(.init(seq: at, text: text, isProblem: false)))
-                } else if !text.isEmpty {
-                    asked.append(text)
+                } else {
+                    // And where it says more than a line (what it made of a long conversation): to be read
+                    // as text is, and told from what the model said by how it is set.
+                    items.append(.message(.init(id: "h\(at)", text: text, isThought: true)))
                 }
             }
         }

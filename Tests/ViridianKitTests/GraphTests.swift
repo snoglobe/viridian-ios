@@ -142,16 +142,19 @@ private let two = #"""
      {"role": "tool", "tool_call_id": "c2", "text": "wrote it"},
      {"role": "user", "text": "Go on."},
      {"role": "assistant", "text": "Done."},
-     {"role": "tool", "tool_call_id": "nobody", "text": "stray"}]
+     {"role": "tool", "tool_call_id": "nobody", "text": "stray"},
+     {"role": "system", "text": "Context compacted"},
+     {"role": "user", "text": "So far: the files were listed and the lexer was rewritten to scan with one pattern. What is left is to run the tests."}]
     """#
     let trace = Trace(try JSONDecoder().decode([AgentRead.Message].self, from: Data(json.utf8)))
 
     // What it was asked before the model first spoke is apart from what it did.
     #expect(trace.asked == ["You change code.", "Make it score higher."])
-    #expect(trace.items.count == 6)
+    #expect(trace.items.count == 8)
     guard case .message(let thought) = trace.items[0], case .tool(let listing) = trace.items[1],
           case .tool(let writing) = trace.items[2], case .note(let nudge) = trace.items[3],
-          case .message(let done) = trace.items[4], case .note(let stray) = trace.items[5]
+          case .message(let done) = trace.items[4], case .note(let stray) = trace.items[5],
+          case .note(let line) = trace.items[6], case .message(let summary) = trace.items[7]
     else {
         Issue.record("not the rows that were expected: \(trace.items)")
         return
@@ -164,8 +167,10 @@ private let two = #"""
     #expect(writing.what == "edit" && writing.output == "wrote it" && writing.headline == "write_file not json")
     // The harness's words between the model's, and an answer to no call there is, are notes.
     #expect(nudge.text == "Go on." && stray.text == "stray")
+    // Where the harness made a long conversation short, a line says so, and what it made of it is read as text.
+    #expect(line.text == "Context compacted" && summary.isThought && summary.text.hasPrefix("So far:"))
     // Calls one after another are one group, as in a conversation.
-    #expect(Block.of(trace.items).map(\.id) == ["message-t2", "tools-c2-0", "note-5", "message-m6", "note-7"])
+    #expect(Block.of(trace.items).map(\.id) == ["message-t2", "tools-c2-0", "note-5", "message-m6", "note-7", "note-8", "message-h9"])
 }
 
 @Test func aJobSentInIsABlockOfItsConversationRightWhereItWasSentIn() {
