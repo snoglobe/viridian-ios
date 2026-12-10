@@ -112,7 +112,12 @@ struct ChatColumn: View {
                 .frame(maxWidth: Look.readable)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal)
+                // An iPhone leaves room under it of its own; a Mac's window does not, and it sat on the edge.
+                #if os(macOS)
+                .padding(.bottom, 16)
+                #else
                 .padding(.bottom, 8)
+                #endif
         }
     }
 }
@@ -125,10 +130,19 @@ struct PaneColumn: View {
     let open: (AgentPick) -> Void
 
     var body: some View {
+        #if os(macOS)
+        // On a Mac, rounded groups of the app's own on the window's ground (`PaneGroup`), scrolled.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                PaneSections(model: model, open: open)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        #else
         List {
             PaneSections(model: model, open: open)
         }
-        #if os(iOS)
         .listStyle(.insetGrouped)
         #endif
     }
@@ -498,10 +512,10 @@ public struct ConversationsList: View {
                     }
                 }
             } header: {
-                HStack {
+                // How many, right after what they are: at the far end it hangs past the rows on a Mac.
+                HStack(spacing: 6) {
                     Text(name)
-                    Spacer()
-                    Text(conversations.count, format: .number).monospacedDigit()
+                    Text(conversations.count, format: .number).monospacedDigit().foregroundStyle(.tertiary)
                 }
             }
         }

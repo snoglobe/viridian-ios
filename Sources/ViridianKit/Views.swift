@@ -72,7 +72,7 @@ struct Working: View {
         if still {
             Circle()
                 .trim(from: 0.1, to: 0.8)
-                .stroke(.secondary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .stroke(Color.secondary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .frame(width: 14, height: 14)
         } else {
             ProgressView().controlSize(.small)
@@ -307,6 +307,34 @@ public struct TranscriptRows: View {
 
 // The pane: what is going on, without reading the conversation.
 
+/// A section of the pane on a Mac: its name, and its rows as one rounded group with a line between each two,
+/// on the same fill as the things an agent did in the conversation.
+struct PaneGroup<Rows: View>: View {
+    let title: String
+    @ViewBuilder let rows: Rows
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+            VStack(alignment: .leading, spacing: 0) {
+                Group(subviews: rows) { each in
+                    ForEach(Array(each.enumerated()), id: \.element.id) { at, row in
+                        if at > 0 { Divider().padding(.leading, 12) }
+                        row
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .background(.fill.tertiary, in: .rect(cornerRadius: 10))
+        }
+    }
+}
+
 /// The pane, as the sections of a list: now, the plan, the jobs, what it has used, what it did.
 public struct PaneSections: View {
     let model: ConversationModel
@@ -324,44 +352,46 @@ public struct PaneSections: View {
     private var transcript: Transcript { model.transcript }
 
     public var body: some View {
-        Section("Now") {
-            LabeledContent {
+        section("Now") {
+            pair {
+                // The symbols' colour is said: left to a Mac they take its own accent, which is not the app's.
+                marked { Text("Machine") } by: { Image(systemName: "desktopcomputer").foregroundStyle(Color.gray) }
+            } value: {
                 Text(machine.word).foregroundStyle(machine.colour)
-            } label: {
-                Label("Machine", systemImage: "desktopcomputer")
             }
             if let doing = transcript.doing {
-                Label {
+                marked {
                     Text(doing.headline)
                         .font(.system(.footnote, design: .monospaced))
                         .lineLimit(2)
                         .truncationMode(.middle)
-                } icon: {
+                } by: {
                     Working()
                 }
             } else if transcript.working {
-                Label { Text("Thinking") } icon: { Working() }
+                marked { Text("Thinking") } by: { Working() }
             } else {
-                Label(transcript.closed ? "Closed" : "Idle", systemImage: transcript.closed ? "lock" : "pause.circle")
-                    .foregroundStyle(.secondary)
+                marked {
+                    Text(transcript.closed ? "Closed" : "Idle").foregroundStyle(.secondary)
+                } by: {
+                    Image(systemName: transcript.closed ? "lock" : "pause.circle").foregroundStyle(Color.gray)
+                }
             }
         }
-        .listRowBackground(rows)
         if !transcript.plan.isEmpty {
-            Section("Plan") {
+            section("Plan") {
                 ForEach(Array(transcript.plan.enumerated()), id: \.offset) { _, entry in
-                    Label {
+                    marked {
                         Text(entry.text).foregroundStyle(entry.status == "completed" ? .secondary : .primary)
-                    } icon: {
+                    } by: {
                         Image(systemName: entry.status == "completed" ? "checkmark.circle.fill" : entry.status == "in_progress" ? "circle.dotted" : "circle")
                             .foregroundStyle(entry.status == "completed" ? Look.accent : Color.gray)
                     }
                 }
             }
-            .listRowBackground(rows)
         }
         if !transcript.jobs.isEmpty {
-            Section("Jobs") {
+            section("Jobs") {
                 ForEach(transcript.jobs, id: \.self) { id in
                     JobCard(
                         id: id, job: model.jobs[id], rounds: model.rounds[id], chosen: model.reading, height: 170,
@@ -370,30 +400,28 @@ public struct PaneSections: View {
                     .padding(.vertical, 4)
                 }
             }
-            .listRowBackground(rows)
         }
-        Section("Usage") {
-            LabeledContent("Cost", value: transcript.cost ?? "$0.00")
-            LabeledContent("Machine time", value: Self.time(transcript.machineSeconds))
+        section("Usage") {
+            pair { Text("Cost") } value: { Text(transcript.cost ?? "$0.00") }
+            pair { Text("Machine time") } value: { Text(Self.time(transcript.machineSeconds)) }
             if transcript.contextSize > 0 {
-                LabeledContent("Context") {
+                pair { Text("Context") } value: {
                     Text(Double(transcript.contextUsed) / Double(transcript.contextSize), format: .percent.precision(.fractionLength(0)))
                 }
             }
         }
-        .listRowBackground(rows)
-        Section("Activity") {
+        section("Activity") {
             let calls = Array(transcript.toolCalls.reversed().prefix(40))
             if calls.isEmpty {
                 Text("No activity yet").foregroundStyle(.secondary)
             }
             ForEach(calls, id: \.id) { call in
-                Label {
+                marked {
                     Text(call.headline)
                         .font(.system(.footnote, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                } icon: {
+                } by: {
                     if call.isRunning {
                         Working()
                     } else {
@@ -403,7 +431,52 @@ public struct PaneSections: View {
                 }
             }
         }
-        .listRowBackground(rows)
+    }
+
+    // Each of the three below is the system's own on an iPhone, where the pane is a grouped list, and said
+    // outright on a Mac, where it is groups of the app's own on the window's ground: a Mac's bare list is
+    // rows and hairlines, and what its grouped form looks like in the dark could not be seen from where
+    // this was written.
+
+    /// A section: its name over its rows.
+    @ViewBuilder
+    private func section<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
+        #if os(macOS)
+        PaneGroup(title: title, rows: rows)
+        #else
+        Section(title) { rows() }.listRowBackground(self.rows)
+        #endif
+    }
+
+    /// A row of a name and what it is, at either end.
+    @ViewBuilder
+    private func pair<Name: View, Value: View>(
+        @ViewBuilder _ name: () -> Name, @ViewBuilder value: () -> Value
+    ) -> some View {
+        #if os(macOS)
+        HStack(alignment: .firstTextBaseline) {
+            name()
+            Spacer(minLength: 8)
+            value().foregroundStyle(.secondary)
+        }
+        #else
+        LabeledContent { value() } label: { name() }
+        #endif
+    }
+
+    /// A row of words with a sign before them.
+    @ViewBuilder
+    private func marked<Words: View, Mark: View>(
+        @ViewBuilder _ words: () -> Words, @ViewBuilder by mark: () -> Mark
+    ) -> some View {
+        #if os(macOS)
+        HStack(alignment: .center, spacing: 8) {
+            mark().frame(width: 16)
+            words()
+        }
+        #else
+        Label { words() } icon: { mark() }
+        #endif
     }
 
     private var machine: (word: String, colour: Color) {

@@ -197,6 +197,12 @@ struct JobCard: View {
 
     private var asked: Int { max(job?.spec.rounds ?? 1, 1) }
 
+    static func coloured(_ words: String, _ colour: Color) -> AttributedString {
+        var said = AttributedString(words)
+        said.foregroundColor = colour
+        return said
+    }
+
     private var state: String {
         guard let job else { return "starting" }
         if job.waiting && job.state != "succeeded" { return "waiting" }
@@ -236,12 +242,16 @@ struct JobCard: View {
         let plan = self.plan
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Label("Job \(String(id.suffix(6)))", systemImage: "square.stack.3d.up")
-                    .font(.subheadline.weight(.medium))
+                Label {
+                    Text("Job \(String(id.suffix(6)))")
+                } icon: {
+                    Image(systemName: "square.stack.3d.up").foregroundStyle(Color.gray)
+                }
+                .font(.subheadline.weight(.medium))
                 Spacer()
-                Text(state.capitalized)
+                // Its colour as part of the words themselves: a Mac's form gives a row's words its own.
+                Text(Self.coloured(state.capitalized, colour))
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(colour)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(headline)
