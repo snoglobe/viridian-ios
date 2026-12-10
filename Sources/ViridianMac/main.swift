@@ -84,9 +84,17 @@ func snapshot(into directory: URL) throws {
             NavigationStack { ConversationsList(app: Demo.app()) }, size: closed, dark: dark,
             into: directory.appendingPathComponent("duo-closed-list.png"))
         try picture(
-            NavigationStack { ConversationScreen(model: app.model(for: app.conversations[0])) }
+            ConversationScreen(model: app.model(for: app.conversations[0]))
                 .environment(\.horizontalSizeClass, .compact),
             size: closed, dark: dark, into: directory.appendingPathComponent("duo-closed.png"))
+        // One agent of the job, as the sheet that a dot of its graph opens: what it changed, and what it did.
+        let read = Demo.conversation()
+        read.reading = Demo.picked
+        for showing in ["diff", "trace"] {
+            try picture(
+                AgentSheet(model: read, showing: showing), size: closed, dark: dark,
+                into: directory.appendingPathComponent("agent-\(showing).png"))
+        }
     }
 }
 

@@ -11,12 +11,16 @@ December 2026):
 
 - **By size class, never by a width or a device.** Where the width is compact (any iPhone, a
   Duo's outer display) there is one thing at a time: the conversations, then one of them, with
-  its pane as a sheet and a line over the composer that says what the pane would. Where it is
-  regular (a Duo opened) the three are side by side: the conversations, the one that is open,
-  and its pane. Each of the two at the sides is folded away and brought back by its owner (the
-  system's own button for the conversations, a button on the pane itself and one among the
-  toolbar's for the pane), and stays as they left it the next time. Its owner asked for that,
-  with T3 Code on a Duo as the example: the list beside the open conversation.
+  its pane as a sheet. Where it is regular (a Duo opened) the three are side by side: the
+  conversations, the one that is open, and its pane. Each of the two at the sides is folded
+  away and brought back by its owner (the system's own button for the conversations; for the
+  pane a button in its own bar, and one in the conversation's bar while it is away), and stays
+  as they left it the next time. Its owner asked for that, with T3 Code on a Duo as the
+  example: the list beside the open conversation.
+- **The pane is on the conversation's navigation stack, not in it**, and has a stack of its
+  own. In it, the conversation's bar runs on over the pane, which then begins under a band of
+  nothing; on it, the pane has the whole height, and its title and its button are in a bar of
+  the system's that lines them up with its list.
 - **The conversations are grouped by how they stand** (a machine awake, asleep, closed), each
   group folded away or not, and searched.
 - **With the system's own containers**: a navigation split view, an inspector for the pane,
@@ -24,10 +28,52 @@ December 2026):
   and put their buttons in the strip at the side where a Duo has them there. Nothing in the
   app says where a bar is, and each toolbar item has a title and a symbol; what is seldom
   wanted (closing a conversation, signing out) is the system's overflow's to hold.
-- **Controls float, in glass; what is read lies on the system's fills.** The composer and the
-  line over it are glass over the conversation, which scrolls under them; the conversation's
-  rows and the pane's are content, and are not. One colour of the app's own, used sparingly.
+- **Controls float, in glass; what is read lies on the system's fills.** The composer is glass
+  over the conversation, which scrolls under it, and holds what is typed and the button that
+  sends it and nothing else: how the conversation stands is under its title and in its pane.
+  The conversation's rows and the pane's are content, and are not glass. One colour of the
+  app's own, used sparingly. A sheet has one background at every height.
+- **Plain words.** What the app says is short and what any app would say ("Idle", "Stopped",
+  "Out of credit…"): no captions that explain, and no telling of what a machine did. Its owner
+  asked for that after the build of 2026-12-09.
 - **A column of text keeps to a width that reads well**, in the middle of what room there is.
+
+## A job is a graph
+
+A job the agent sends in is shown as a graph, without anybody asking for it: in the
+conversation where it was sent in, and in the pane. It is the kind of graph the service's own
+picture of a job is, drawn as the rest of the app is (the system's colours and the app's one
+accent; its owner asked for the kind of picture, and not for the website's look): across, the
+rounds, from the code as it was sent in; up, the score, with better always up. From what a
+round began with, a line goes to each of its agents' versions, a dot placed at its score; the
+thick line is what was kept, round by round. A round under way is a column with nothing in it
+yet, and a job with more rounds than fit is scrolled, its newest in view.
+
+A dot that is tapped opens its agent in a sheet: its score against its round's baseline and
+how it ended, and then one of two, **Diff** (what it changed, file by file) and **Trace**
+(what it was asked, said and did, in the rows a conversation is shown in, a page at a time).
+The round's other agents are a row of buttons at its top. The sheet rests half-way up with the
+conversation still in reach, so another dot can be tapped without closing it.
+
+As the pages on charts and on sheets have it (read 2026-12-09):
+
+- **A line over the graph says what it comes to** (the score it began from and the best so
+  far, how many rounds, how many agents), so nothing has to be read off it.
+- **The whole graph takes a touch** and gives it to the nearest dot: dots are too small to
+  aim at. Of dots that lie on one another the kept one has it, and the others are reached
+  from the sheet.
+- **Not by colour alone**: the version that was kept is larger, one with no score (or one far
+  below the rest, which would press every other score into one line) is hollow, at the floor.
+  In a diff, what was added and removed keeps its sign.
+- **To VoiceOver** each dot is an element of its own, said as its round, its agent, its score
+  and its round's baseline, and never as its colour; the graph has an audio graph (the kept
+  line as one series, the agents' scores as another); the rounds' names under it are not said.
+
+It asks the service for `GET /v1/jobs/{id}/rounds` when a round has ended and for
+`GET /v1/jobs/{id}/rounds/{round}/agents/{agent}` when a dot is tapped. A round from before
+the service kept its agents to be drawn has no dots: its kept line is drawn all the same.
+
+## What is left
 
 Not done yet of what those pages say: an arrangement view (iOS 27.1) for the conversation and
 its pane, which divides at the fold where an inspector may not. It is left until its result can
@@ -45,7 +91,8 @@ swift run --sdk $sdk ViridianMac --snapshot looks           # draws the screens 
 ```
 
 `looks/` has what that drew last: the app's own screens, in windows that are never shown and
-drawn from there, at a Duo's sizes. What a Mac cannot show is what only an iPhone does: where
+drawn from there, at a Duo's sizes, and the sheet an agent is read in (`agent-diff`,
+`agent-trace`). What a Mac cannot show is what only an iPhone does: where
 a Duo puts its bars, glass over what moves under it, a split view folded into one column, the
 keyboard. So the drawings are for the structure and the content, and the phone is for the rest.
 

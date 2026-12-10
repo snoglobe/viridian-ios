@@ -78,7 +78,8 @@ func events(_ json: String) throws -> [Event] {
         if case .note(let note) = item { return note.text }
         return nil
     }
-    #expect(notes == ["Its machine woke as it was", "Asked to stop", "Stopped"])
+    // Only what its owner has to know is noted: not that the machine woke, and not that they pressed Stop.
+    #expect(notes == ["Stopped"])
     // What was under way when the turn was stopped is not shown as still going.
     #expect(transcript.toolCalls.first?.status == "failed" && transcript.doing == nil)
 
@@ -94,7 +95,7 @@ func events(_ json: String) throws -> [Event] {
         if case .note(let note) = item, note.isProblem { return note.text }
         return nil
     }
-    #expect(problems == ["The turn failed: the model did not answer", "Its machine was lost: its machine was taken"])
+    #expect(problems == ["Error: the model did not answer", "Machine stopped: its machine was taken"])
     #expect(transcript.closed && !transcript.working && transcript.machine == "asleep")
 }
 
@@ -166,7 +167,7 @@ func events(_ json: String) throws -> [Event] {
         Issue.record("what was said comes first, and a note that it was not dealt with last")
         return
     }
-    #expect(said.had && last.isProblem && last.text.hasPrefix("What you said was not dealt with"))
+    #expect(said.had && last.isProblem && last.text == "Couldn't start the machine. Send your message again.")
 }
 
 @Test func aSignInThatWaitsToBeLetInIsReadAsTheServiceBeginsIt() throws {
@@ -198,5 +199,5 @@ func events(_ json: String) throws -> [Event] {
         return nil
     }
     #expect(!transcript.working && transcript.cost == "$0.0250")
-    #expect(notes.contains { $0.isProblem && $0.text.hasPrefix("Stopped: this account has no credit left") })
+    #expect(notes.contains { $0.isProblem && $0.text.hasPrefix("Out of credit.") })
 }

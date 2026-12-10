@@ -137,9 +137,7 @@ public struct Transcript: Equatable, Sendable {
             if event.what == "stop" {
                 if event.why == "no_credit" {
                     // The service's own stop: what the turn had used left its account with nothing.
-                    note(event, "Stopped: this account has no credit left. Add credit on the website to go on.", problem: true)
-                } else if working {
-                    note(event, "Asked to stop")
+                    note(event, "Out of credit. Add credit on the website to continue.", problem: true)
                 }
             } else {
                 put(.said(Said(n: n, text: event.text ?? "", at: event.at, had: false)))
@@ -184,7 +182,7 @@ public struct Transcript: Equatable, Sendable {
                 if event.stop == "cancelled" {
                     note(event, "Stopped")
                 } else if event.stop == "error" {
-                    note(event, "The turn failed: \(event.error ?? "no reason was given")", problem: true)
+                    note(event, event.error.map { "Error: \($0)" } ?? "Something went wrong.", problem: true)
                 }
             }
         case "had":
@@ -198,20 +196,19 @@ public struct Transcript: Equatable, Sendable {
             if event.failed == true {
                 // Its machine could not be started, and is tried no more until something else is said.
                 working = false
-                note(event, "What you said was not dealt with: its machine could not be started. Say it again to try once more.", problem: true)
+                note(event, "Couldn't start the machine. Send your message again.", problem: true)
             }
         case "machine":
             switch event.state {
             case "awake":
                 machine = "awake"
-                if event.again == true { note(event, "Its machine woke as it was") }
             case "asleep":
                 machine = "asleep"
                 working = false
             default:
                 machine = "asleep"
                 working = false
-                note(event, "Its machine was lost: \(event.why ?? "no reason was given")", problem: true)
+                note(event, event.why.map { "Machine stopped: \($0)" } ?? "Machine stopped unexpectedly.", problem: true)
             }
         case "title":
             if let title = event.title, self.title.isEmpty { self.title = title }
@@ -226,7 +223,7 @@ public struct Transcript: Equatable, Sendable {
         case "closed":
             closed = true
             working = false
-            note(event, "Closed")
+            note(event, "Conversation closed")
         default:
             break
         }

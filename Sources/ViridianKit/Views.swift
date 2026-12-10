@@ -18,6 +18,15 @@ enum Look {
         Color(nsColor: .windowBackgroundColor)
         #endif
     }
+
+    /// What a plain screen lies on.
+    static var plain: Color {
+        #if os(iOS)
+        Color(uiColor: .systemBackground)
+        #else
+        Color(nsColor: .textBackgroundColor)
+        #endif
+    }
 }
 
 private struct DrawnStillKey: EnvironmentKey {
@@ -131,7 +140,7 @@ struct ToolRow: View {
         .onTapGesture { withAnimation(.snappy(duration: 0.2)) { opened.toggle() } }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(call.title.isEmpty ? call.name : call.title): \(call.headline)")
-        .accessibilityHint(call.output.isEmpty ? "" : "Shows what it printed")
+        .accessibilityHint(call.output.isEmpty ? "" : "Shows output")
     }
 
     @ViewBuilder private var status: some View {
@@ -180,6 +189,8 @@ enum Block: Identifiable {
     case message(Transcript.Message)
     case tools([Transcript.ToolCall])
     case note(Transcript.Note)
+    /// A job the agent sent in, where it did: shown as its graph.
+    case job(String)
 
     var id: String {
         switch self {
@@ -187,6 +198,7 @@ enum Block: Identifiable {
         case .message(let message): return "message-\(message.id)"
         case .tools(let calls): return "tools-\(calls.first?.id ?? "")"
         case .note(let note): return "note-\(note.seq)"
+        case .job(let job): return "job-\(job)"
         }
     }
 
@@ -203,29 +215,64 @@ enum Block: Identifiable {
                 } else {
                     blocks.append(.tools([call]))
                 }
+                // A job that was sent in is shown where it was, as soon as the service has said which it is.
+                if call.server == "viridian", call.tool == "submit_job", call.status == "completed",
+                   let job = Transcript.jobID(in: call.output), !blocks.contains(where: { $0.id == "job-\(job)" }) {
+                    blocks.append(.job(job))
+                }
             }
         }
         return blocks
     }
 }
 
+/// Blocks as rows, oldest first. A job among them is drawn by whoever knows of the conversation's jobs.
+struct BlockRows<JobView: View>: View {
+    let blocks: [Block]
+    @ViewBuilder let job: (String) -> JobView
+
+    var body: some View {
+        ForEach(blocks) { block in
+            switch block {
+            case .said(let said): SaidRow(said: said)
+            case .message(let message): MessageRow(message: message)
+            case .tools(let calls): ToolGroup(calls: calls)
+            case .note(let note): NoteRow(note: note)
+            case .job(let id): job(id)
+            }
+        }
+    }
+}
+
+extension BlockRows where JobView == EmptyView {
+    /// Rows of something that has no jobs in it: what an agent of a job did.
+    init(blocks: [Block]) {
+        self.init(blocks: blocks) { _ in EmptyView() }
+    }
+}
+
 /// Everything said and done in a conversation, oldest first. Not a scroll view itself: whoever shows it scrolls it.
 public struct TranscriptRows: View {
-    let transcript: Transcript
+    let model: ConversationModel
 
-    public init(transcript: Transcript) {
-        self.transcript = transcript
+    public init(model: ConversationModel) {
+        self.model = model
     }
+
+    private var transcript: Transcript { model.transcript }
 
     public var body: some View {
         LazyVStack(alignment: .leading, spacing: 14) {
-            ForEach(Block.of(transcript.items)) { block in
-                switch block {
-                case .said(let said): SaidRow(said: said)
-                case .message(let message): MessageRow(message: message)
-                case .tools(let calls): ToolGroup(calls: calls)
-                case .note(let note): NoteRow(note: note)
+            BlockRows(blocks: Block.of(transcript.items)) { id in
+                // A job is shown as its graph where the agent sent it in, without anybody asking for it.
+                JobCard(
+                    id: id, job: model.jobs[id], rounds: model.rounds[id], line: model.lastLine[id],
+                    chosen: model.reading
+                ) { pick in
+                    model.reading = pick
                 }
+                .padding(14)
+                .background(.fill.tertiary, in: .rect(cornerRadius: 16))
             }
             if transcript.working && transcript.doing == nil {
                 HStack(spacing: 8) {
@@ -240,74 +287,15 @@ public struct TranscriptRows: View {
 
 // The pane: what is going on, without reading the conversation.
 
-/// A job the agent sent in, as a row: how far it is, and what it has found.
-struct JobRow: View {
-    let id: String
-    let job: Job?
-    let line: String?
-
-    private var rounds: Int { max(job?.spec.rounds ?? 1, 1) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("Job \(String(id.suffix(6)))", systemImage: "square.stack.3d.up")
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Text(state.capitalized)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(colour)
-            }
-            if let job {
-                ProgressView(value: Double(min(job.roundsDone, rounds)), total: Double(rounds))
-                    .tint(colour)
-                HStack {
-                    Text("Round \(min(job.roundsDone + (job.isOver ? 0 : 1), rounds)) of \(rounds)")
-                    if let agents = job.spec.agents { Text("· \(agents) agents") }
-                    Spacer()
-                    if let start = job.startScore { Text(scores(start, job.bestScore)).monospacedDigit() }
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            }
-            if let line, !line.isEmpty {
-                Text(line.trimmingCharacters(in: .whitespaces))
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-        }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var state: String {
-        guard let job else { return "starting" }
-        if job.waiting && job.state != "succeeded" { return "waiting" }
-        return job.state
-    }
-
-    private var colour: Color {
-        switch job?.state {
-        case "succeeded": return Look.accent
-        case "failed", "cancelled": return .red
-        default: return .orange
-        }
-    }
-
-    private func scores(_ start: Double, _ best: Double?) -> String {
-        let from = start.formatted(.number.precision(.significantDigits(3)))
-        guard let best, best != start else { return from }
-        return "\(from) → \(best.formatted(.number.precision(.significantDigits(3))))"
-    }
-}
-
 /// The pane, as the sections of a list: now, the plan, the jobs, what it has used, what it did.
 public struct PaneSections: View {
     let model: ConversationModel
+    /// What a dot of a job's graph does when it is chosen here.
+    let open: (AgentPick) -> Void
 
-    public init(model: ConversationModel) {
+    public init(model: ConversationModel, open: ((AgentPick) -> Void)? = nil) {
         self.model = model
+        self.open = open ?? { pick in model.reading = pick }
     }
 
     private var transcript: Transcript { model.transcript }
@@ -331,7 +319,7 @@ public struct PaneSections: View {
             } else if transcript.working {
                 Label { Text("Thinking") } icon: { Working() }
             } else {
-                Label(transcript.closed ? "Closed" : "Nothing under way", systemImage: transcript.closed ? "lock" : "pause.circle")
+                Label(transcript.closed ? "Closed" : "Idle", systemImage: transcript.closed ? "lock" : "pause.circle")
                     .foregroundStyle(.secondary)
             }
         }
@@ -350,12 +338,16 @@ public struct PaneSections: View {
         if !transcript.jobs.isEmpty {
             Section("Jobs") {
                 ForEach(transcript.jobs, id: \.self) { id in
-                    JobRow(id: id, job: model.jobs[id], line: model.lastLine[id])
+                    JobCard(
+                        id: id, job: model.jobs[id], rounds: model.rounds[id], line: model.lastLine[id],
+                        chosen: model.reading, height: 170, open: open
+                    )
+                    .padding(.vertical, 4)
                 }
             }
         }
-        Section("Used") {
-            LabeledContent("Cost", value: transcript.cost ?? "Nothing yet")
+        Section("Usage") {
+            LabeledContent("Cost", value: transcript.cost ?? "$0.00")
             LabeledContent("Machine time", value: Self.time(transcript.machineSeconds))
             if transcript.contextSize > 0 {
                 LabeledContent("Context") {
@@ -366,7 +358,7 @@ public struct PaneSections: View {
         Section("Activity") {
             let calls = Array(transcript.toolCalls.reversed().prefix(40))
             if calls.isEmpty {
-                Text("What the agent does shows up here.").foregroundStyle(.secondary)
+                Text("No activity yet").foregroundStyle(.secondary)
             }
             ForEach(calls, id: \.id) { call in
                 Label {
@@ -396,7 +388,7 @@ public struct PaneSections: View {
 
     /// How long, as a person says it: seconds under a minute, then minutes, then hours and minutes.
     static func time(_ seconds: Double) -> String {
-        guard seconds >= 1 else { return "None yet" }
+        guard seconds >= 1 else { return "0 min" }
         let style = Duration.UnitsFormatStyle(allowedUnits: seconds < 60 ? [.seconds] : seconds < 3600 ? [.minutes] : [.hours, .minutes], width: .abbreviated)
         return Duration.seconds(seconds.rounded()).formatted(style)
     }

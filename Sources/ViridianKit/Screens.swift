@@ -13,123 +13,71 @@ import SwiftUI
 //   has a title and a symbol, and what is seldom wanted is the system's overflow's to hold.
 
 /// What is typed, and the button that says it: or, while the agent works, the one that stops it. One box of
-/// glass that floats over the conversation, which scrolls under it.
+/// glass that floats over the conversation, which scrolls under it. Nothing else is in it: how the
+/// conversation stands is under its title and in its pane.
 struct Composer: View {
     @Bindable var model: ConversationModel
     @FocusState private var typing: Bool
 
     private var empty: Bool { model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    /// What sending will do, where that is not plain: said small, under what is typed.
-    private var hint: String {
-        if !model.canSay { return "" }
-        if model.transcript.working { return "Working" }
-        return model.transcript.machine == "asleep" ? "Its machine wakes when you send" : ""
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField(model.canSay ? "Message" : "This conversation is closed", text: $model.draft, axis: .vertical)
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField(model.canSay ? "Message" : "Conversation closed", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...8)
                 .focused($typing)
                 .disabled(!model.canSay)
-            HStack(spacing: 8) {
-                if model.transcript.working { Working() }
-                Text(hint)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Group {
-                    if model.transcript.working && empty {
-                        Button("Stop", systemImage: "stop.fill") {
-                            Task { await model.stop() }
-                        }
-                        .tint(.red)
-                    } else {
-                        Button("Send", systemImage: "arrow.up") {
-                            let words = model.draft
-                            Task { await model.say(words) }
-                        }
-                        .disabled(!model.canSay || model.sending || empty)
-                    }
+                .padding(.vertical, 8)
+            if model.transcript.working && empty {
+                Button {
+                    Task { await model.stop() }
+                } label: {
+                    glyph("stop.fill", on: .red, ink: .white)
                 }
-                .labelStyle(.iconOnly)
-                .fontWeight(.semibold)
-                // On the glass, and not glass itself: one layer of it is enough.
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.circle)
+                .accessibilityLabel("Stop")
+            } else {
+                let ready = model.canSay && !model.sending && !empty
+                Button {
+                    let words = model.draft
+                    Task { await model.say(words) }
+                } label: {
+                    // Its own colours, said outright: grey with nothing to send, the accent with something.
+                    glyph("arrow.up", on: ready ? Look.accent : Color.gray.opacity(0.3), ink: ready ? .white : .secondary)
+                }
+                .disabled(!ready)
+                .accessibilityLabel("Send")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
-        .contentShape(.rect(cornerRadius: 26))
+        .buttonStyle(.plain)
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .padding(.vertical, 5)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
+        .contentShape(.rect(cornerRadius: 24))
         .onTapGesture { typing = true }
     }
-}
 
-/// Where the pane is not beside the conversation: what is going on, in one line, over the composer. Tapped, the pane.
-struct PaneStrip: View {
-    let model: ConversationModel
-    let open: () -> Void
-
-    var body: some View {
-        let transcript = model.transcript
-        Button(action: open) {
-            HStack(spacing: 8) {
-                if transcript.working {
-                    Working()
-                } else {
-                    Image(systemName: "circle.fill")
-                        .font(.system(size: 8))
-                        .foregroundStyle(transcript.machine == "awake" ? AnyShapeStyle(Look.accent) : AnyShapeStyle(.tertiary))
-                }
-                Text(line(transcript))
-                    .font(.footnote)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 8)
-                if !transcript.jobs.isEmpty {
-                    Text(transcript.jobs.count == 1 ? "1 job" : "\(transcript.jobs.count) jobs")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.orange)
-                }
-                Image(systemName: "chevron.up").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.glass)
-        .accessibilityLabel("Progress: \(line(transcript))")
-        .accessibilityHint("Shows what is going on")
-    }
-
-    private func line(_ transcript: Transcript) -> String {
-        if let doing = transcript.doing { return doing.headline }
-        if transcript.working { return "Thinking" }
-        if transcript.closed { return "Closed" }
-        switch transcript.machine {
-        case "awake": return "Machine awake"
-        case "waking": return "Machine waking"
-        default: return "Machine asleep"
-        }
+    private func glyph(_ name: String, on ground: Color, ink: Color) -> some View {
+        Image(systemName: name)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(ink)
+            .frame(width: 34, height: 34)
+            .background(ground, in: .circle)
+            // As large to a finger as any button, though it is drawn smaller.
+            .frame(width: 44, height: 40)
+            .contentShape(.rect)
     }
 }
 
 /// The conversation: what was said and done, with the newest in view, and the composer floating over its end.
 struct ChatColumn: View {
     @Bindable var model: ConversationModel
-    /// Whether the pane is somewhere else than beside this: then a strip over the composer says what it would.
-    let showsStrip: Bool
-    let openPane: () -> Void
 
     var body: some View {
         ScrollViewReader { reader in
             ScrollView {
-                TranscriptRows(transcript: model.transcript)
+                TranscriptRows(model: model)
                     // A column of text is kept to a width that reads well, in the middle of what room there is.
                     .frame(maxWidth: Look.readable)
                     .frame(maxWidth: .infinity)
@@ -146,55 +94,62 @@ struct ChatColumn: View {
         .overlay {
             if model.transcript.items.isEmpty && !model.transcript.working {
                 ContentUnavailableView(
-                    "Say What You Want Done", systemImage: "bubble.left.and.text.bubble.right",
-                    description: Text("This conversation has a machine of its own, with the Viridian tools in it. It wakes when you say something."))
+                    "New Conversation", systemImage: "bubble.left.and.text.bubble.right",
+                    description: Text("Send a message to get started."))
             }
         }
         // Not a bar of its own colour under the controls: they float, and the conversation shows through.
         .safeAreaBar(edge: .bottom) {
-            VStack(spacing: 8) {
-                if showsStrip { PaneStrip(model: model, open: openPane) }
-                Composer(model: model)
-            }
-            .frame(maxWidth: Look.readable)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal)
-            .padding(.bottom, 8)
+            Composer(model: model)
+                .frame(maxWidth: Look.readable)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
         }
     }
 }
 
-/// The pane: now, the plan, the jobs, what it used, what it did. A list of the system's own, grouped, under
-/// a line that says what it is and folds it away.
+/// The pane: now, the plan, the jobs, what it used, what it did. A list of the system's own, grouped, in a
+/// navigation stack of its own: its title and the button that puts it away are in the system's bar, which
+/// lines them up with the list and leaves no band of nothing over them.
 struct PaneList: View {
     let model: ConversationModel
+    let open: (AgentPick) -> Void
+    /// Whether it is a sheet over the conversation, and not a column beside it.
+    let over: Bool
     let fold: () -> Void
 
     var body: some View {
-        List {
-            PaneSections(model: model)
-        }
-        #if os(iOS)
-        .listStyle(.insetGrouped)
-        #endif
-        .safeAreaInset(edge: .top, spacing: 0) {
-            HStack {
-                Text("Progress").font(.headline)
-                Spacer()
-                // Where the pane is, and not only among the buttons at the side: what folds it is on it.
-                Button("Hide Progress", systemImage: "sidebar.trailing", action: fold)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
+        NavigationStack {
+            List {
+                PaneSections(model: model, open: open)
             }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .navigationTitle("Progress")
+            .toolbar {
+                if over {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark", action: fold)
+                    }
+                } else {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Hide Progress", systemImage: "sidebar.trailing", action: fold)
+                    }
+                }
+            }
         }
     }
 }
 
-/// A conversation on screen, with its pane as an inspector: beside it where the width is regular, a sheet
-/// over it where it is compact. The system says which, and makes room for a fold.
+/// A conversation on screen, in a navigation stack of its own, with its pane as an inspector: beside it
+/// where the width is regular, a sheet over it where it is compact. The system says which, and makes room
+/// for a fold.
+///
+/// The inspector is on the stack and not in it. In it, the conversation's bar runs on over the pane and the
+/// pane begins under a band of nothing; on it, the pane has the whole height and a bar of its own.
 public struct ConversationScreen: View {
     @Bindable var model: ConversationModel
     let close: () -> Void
@@ -217,9 +172,9 @@ public struct ConversationScreen: View {
         let transcript = model.transcript
         if transcript.closed || !model.canSay { return "Closed" }
         switch transcript.machine {
-        case "awake": return transcript.working ? "Machine awake · Working" : "Machine awake"
-        case "waking": return "Machine waking"
-        default: return "Machine asleep"
+        case "awake": return transcript.working ? "Working" : "Awake"
+        case "waking": return "Waking"
+        default: return "Asleep"
         }
     }
 
@@ -231,36 +186,66 @@ public struct ConversationScreen: View {
             })
     }
 
+    private var reading: Binding<Bool> {
+        Binding(get: { model.reading != nil }, set: { shown in if !shown { model.reading = nil } })
+    }
+
+    /// A dot chosen in the pane. Where the pane is a sheet itself it goes first: one sheet at a time, and
+    /// whoever closes the agent's is back at the conversation.
+    private func read(_ pick: AgentPick) {
+        guard !beside, paneOver else {
+            model.reading = pick
+            return
+        }
+        paneOver = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            model.reading = pick
+        }
+    }
+
     public var body: some View {
-        ChatColumn(model: model, showsStrip: !beside || !paneBeside) { paneShown.wrappedValue = true }
-            .navigationTitle(model.title)
-            .navigationSubtitle(standing)
-            // Large, and in line with the buttons beside it: read at a glance, and no room given up for it.
-            .toolbarTitleDisplayMode(.inlineLarge)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Progress", systemImage: "sidebar.trailing") {
-                        withAnimation { paneShown.wrappedValue.toggle() }
+        NavigationStack {
+            ChatColumn(model: model)
+                .navigationTitle(model.title)
+                .navigationSubtitle(standing)
+                // Large, and in line with the buttons beside it: read at a glance, and no room given up for it.
+                .toolbarTitleDisplayMode(.inlineLarge)
+                .toolbar {
+                    // What brings the pane back, while it is away: shown, the pane has its own button to go.
+                    if !paneShown.wrappedValue {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Progress", systemImage: "sidebar.trailing") {
+                                withAnimation { paneShown.wrappedValue = true }
+                            }
+                        }
+                    }
+                    // Seldom wanted: the system's own overflow holds it.
+                    ToolbarItem(placement: .secondaryAction) {
+                        Button("Close Conversation", systemImage: "xmark.circle", role: .destructive, action: close)
+                            .disabled(!model.canSay)
                     }
                 }
-                // Seldom wanted: the system's own overflow holds it.
-                ToolbarItem(placement: .secondaryAction) {
-                    Button("Close Conversation", systemImage: "xmark.circle", role: .destructive, action: close)
-                        .disabled(!model.canSay)
-                }
+        }
+        .inspector(isPresented: paneShown) {
+            PaneList(model: model, open: read, over: !beside) {
+                withAnimation { paneShown.wrappedValue = false }
             }
-            .inspector(isPresented: paneShown) {
-                PaneList(model: model) {
-                    withAnimation { paneShown.wrappedValue = false }
-                }
-                .inspectorColumnWidth(min: 240, ideal: 300, max: 400)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-            }
-            // Closed to the outer display, a pane that was beside the conversation is not thrown over it.
-            .onChange(of: width) { paneOver = false }
-            .onAppear { model.follow() }
-            .onDisappear { model.stopFollowing() }
+            .inspectorColumnWidth(min: 240, ideal: 300, max: 400)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            // One background at every height: left to the system, a sheet is see-through half-way up
+            // and solid at the top, and changes from one to the other at a stroke.
+            .presentationBackground(Look.grouped)
+        }
+        // One agent of a job, read: what it changed, and what it did.
+        .sheet(isPresented: reading) {
+            AgentSheet(model: model)
+        }
+        // Closed to the outer display, a pane that was beside the conversation is not thrown over it.
+        .onChange(of: width) { paneOver = false }
+        .onAppear { model.follow() }
+        .onDisappear { model.stopFollowing() }
     }
 }
 
@@ -343,18 +328,19 @@ public struct Conversations: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 340)
                 #endif
         } detail: {
-            NavigationStack {
-                if let conversation = app.conversations.first(where: { $0.id == app.opened }) {
-                    ConversationScreen(model: app.model(for: conversation)) {
-                        Task { await app.close(conversation) }
-                    }
-                    // Another conversation is another screen, with its own pane and its own place.
-                    .id(conversation.id)
-                } else {
+            if let conversation = app.conversations.first(where: { $0.id == app.opened }) {
+                // A conversation brings its own navigation stack, with its pane beside that.
+                ConversationScreen(model: app.model(for: conversation)) {
+                    Task { await app.close(conversation) }
+                }
+                // Another conversation is another screen, with its own pane and its own place.
+                .id(conversation.id)
+            } else {
+                NavigationStack {
                     ContentUnavailableView {
                         Label("No Conversation Selected", systemImage: "bubble.left.and.text.bubble.right")
                     } description: {
-                        Text("Choose a conversation, or start a new one.")
+                        Text("Choose a conversation or start a new one.")
                     } actions: {
                         Button("New Conversation") { app.beginAndOpen() }.buttonStyle(.borderedProminent)
                     }
@@ -406,7 +392,7 @@ public struct ConversationsList: View {
                 ContentUnavailableView {
                     Label("No Conversations", systemImage: "bubble.left.and.text.bubble.right")
                 } description: {
-                    Text("Each one has a machine of its own, with the Viridian tools in it.")
+                    Text("Start a new conversation to begin.")
                 } actions: {
                     Button("New Conversation") { app.beginAndOpen() }.buttonStyle(.borderedProminent)
                 }
@@ -483,7 +469,7 @@ public struct SignIn: View {
                         .foregroundStyle(.red)
                 }
                 if !orgs.isEmpty {
-                    Section("Which Account") {
+                    Section("Choose Account") {
                         ForEach(orgs) { org in
                             Button(org.name) {
                                 app.signIn(Credentials(service: Client.defaultService, token: token, org: org.name, email: email))
@@ -493,20 +479,20 @@ public struct SignIn: View {
                 } else {
                     Section {
                         if let waiting {
-                            LabeledContent("This phone's code", value: waiting.userCode)
-                            Link("Open the Page Again", destination: waiting.page)
+                            LabeledContent("Code", value: waiting.userCode)
+                            Link("Open Page Again", destination: waiting.page)
                             Button("Cancel", role: .cancel) { self.waiting = nil }
                         } else {
-                            Button("Continue on the Website") { Task { await website() } }
+                            Button("Sign In on the Web") { Task { await website() } }
                                 .disabled(busy)
                         }
                     } footer: {
                         Text(
                             waiting == nil
-                                ? "Sign in there as you always do, with Google, GitHub or email, and let this phone in."
-                                : "Let this phone in on the page that opened. It shows the same code.")
+                                ? "Sign in with Google, GitHub or email in your browser, then approve this device."
+                                : "Approve this device on the page that opened. Check that the code matches.")
                     }
-                    Section("With a Code by Email") {
+                    Section("Email Code") {
                         TextField("you@example.com", text: $email)
                             .textContentType(.emailAddress)
                             #if os(iOS)
@@ -515,7 +501,7 @@ public struct SignIn: View {
                             #endif
                             .autocorrectionDisabled()
                         if mailed {
-                            TextField("The code in the email", text: $code)
+                            TextField("Code", text: $code)
                                 .textContentType(.oneTimeCode)
                                 .autocorrectionDisabled()
                             Button("Sign In") { Task { await finish() } }.disabled(busy || code.count < 8)
@@ -523,9 +509,9 @@ public struct SignIn: View {
                             Button("Email Me a Code") { Task { await mail() } }.disabled(busy || !email.contains("@"))
                         }
                     }
-                    Section("With a Key") {
+                    Section("API Key") {
                         SecureField("vk_…", text: $key).autocorrectionDisabled()
-                        Button("Use This Key") {
+                        Button("Sign In") {
                             app.signIn(Credentials(service: Client.defaultService, token: key.trimmingCharacters(in: .whitespacesAndNewlines)))
                         }
                         .disabled(!key.hasPrefix("vk_"))
@@ -572,7 +558,7 @@ public struct SignIn: View {
         if me.orgs.count == 1, let only = me.orgs.first {
             app.signIn(Credentials(service: Client.defaultService, token: token, org: only.name, email: user.email))
         } else if me.orgs.isEmpty {
-            app.problem = "This address belongs to no account yet. Make one on the website first."
+            app.problem = "No account found for this email. Create one on the website first."
         } else {
             orgs = me.orgs
         }
@@ -599,7 +585,7 @@ public struct SignIn: View {
             }
             if waiting == begun {
                 waiting = nil
-                app.problem = "Nobody let this phone in in time. Start again."
+                app.problem = "Sign-in timed out. Try again."
             }
         } catch {
             busy = false

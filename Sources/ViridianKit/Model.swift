@@ -163,6 +163,69 @@ public final class AppModel {
     }
 }
 
+/// One agent of one round of a job, as it is read: how it ended and what it changed, and what it was asked
+/// and said, which comes a page at a time.
+@MainActor
+@Observable
+public final class AgentReading: Identifiable {
+    public let pick: AgentPick
+    public private(set) var about: AgentRead?
+    public private(set) var messages: [AgentRead.Message] = []
+    /// Why there is nothing to read, where the service said so.
+    public private(set) var problem: String?
+    private var next: Int?
+    private var asking = false
+    private let client: Client?
+
+    init(pick: AgentPick, client: Client) {
+        self.pick = pick
+        self.client = client
+    }
+
+    /// Made up: all of it is there, and no service is asked.
+    init(pick: AgentPick, madeUp: AgentRead) {
+        self.pick = pick
+        self.client = nil
+        self.about = madeUp
+        self.messages = madeUp.messages ?? []
+    }
+
+    public nonisolated var id: String { pick.id }
+
+    /// Whether there is more of what it said than has been read.
+    public var hasMore: Bool { about != nil && next != nil }
+
+    /// Read it, once: asked again, it is there already.
+    public func load() async {
+        guard about == nil, !asking, let client else { return }
+        asking = true
+        defer { asking = false }
+        do {
+            let read = try await client.agent(pick.agent, round: pick.round, of: pick.job)
+            about = read
+            messages = read.messages ?? []
+            next = read.next
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    /// The page after what has been read.
+    public func more() async {
+        guard let after = next, !asking, let client else { return }
+        asking = true
+        defer { asking = false }
+        do {
+            let read = try await client.agent(pick.agent, round: pick.round, of: pick.job, after: after)
+            messages += read.messages ?? []
+            next = read.next
+        } catch {
+            // Left as it is: scrolled to again, it is asked for again.
+        }
+    }
+}
+
 /// One conversation as the app has it open: what its events come to, and the jobs it sent in.
 @MainActor
 @Observable
@@ -172,6 +235,13 @@ public final class ConversationModel: Identifiable {
     public private(set) var transcript = Transcript()
     public private(set) var jobs: [String: Job] = [:]
     public private(set) var lastLine: [String: String] = [:]
+    /// Each job's rounds as its graph is drawn of them.
+    public private(set) var rounds: [String: JobRounds] = [:]
+    /// The dot of a job's graph that was chosen, while its agent is read.
+    public var reading: AgentPick?
+    private var readings: [String: AgentReading] = [:]
+    /// The jobs that are over and whose rounds have been asked for since: they are not asked for again.
+    private var settled: Set<String> = []
     /// What was said and is on its way to the service.
     public private(set) var sending = false
     public var draft = ""
@@ -192,7 +262,8 @@ public final class ConversationModel: Identifiable {
 
     /// For looking at the app with made-up data: a conversation that is what these events come to.
     public convenience init(
-        demo events: [Event], jobs: [Job] = [], lines: [String: String] = [:], about: Conversation? = nil
+        demo events: [Event], jobs: [Job] = [], lines: [String: String] = [:], about: Conversation? = nil,
+        rounds: [JobRounds] = [], agents: [AgentPick: AgentRead] = [:]
     ) {
         let about = about ?? Conversation(
             id: "cnv_demo", title: "", state: "open", machine: "awake", said: 0, had: 0, events: events.count,
@@ -202,6 +273,19 @@ public final class ConversationModel: Identifiable {
         transcript.apply(events)
         self.jobs = Dictionary(uniqueKeysWithValues: jobs.map { ($0.id, $0) })
         self.lastLine = lines
+        self.rounds = Dictionary(uniqueKeysWithValues: rounds.map { ($0.jobId, $0) })
+        for (pick, read) in agents {
+            readings[pick.id] = AgentReading(pick: pick, madeUp: read)
+        }
+    }
+
+    /// One agent of one of its jobs, to be read. The same one each time it is asked for, so what was read
+    /// of it is not asked of the service again.
+    public func reading(of pick: AgentPick) -> AgentReading {
+        if let have = readings[pick.id] { return have }
+        let made = AgentReading(pick: pick, client: client)
+        readings[pick.id] = made
+        return made
     }
 
     public var title: String {
@@ -276,14 +360,25 @@ public final class ConversationModel: Identifiable {
                 guard let self else { return }
                 var anyOpen = false
                 for job in self.transcript.jobs {
-                    if let known = self.jobs[job], known.isOver { continue }
-                    if let now = try? await self.client.job(job) {
-                        self.jobs[job] = now
-                        anyOpen = anyOpen || !now.isOver
+                    if self.settled.contains(job) { continue }
+                    let wasOver = self.jobs[job]?.isOver == true
+                    if !wasOver {
+                        if let now = try? await self.client.job(job) {
+                            self.jobs[job] = now
+                            anyOpen = anyOpen || !now.isOver
+                        }
+                        if let lines = try? await self.client.lines(of: job, after: 0), let last = lines.last {
+                            self.lastLine[job] = last.message
+                        }
                     }
-                    if let lines = try? await self.client.lines(of: job, after: 0), let last = lines.last {
-                        self.lastLine[job] = last.message
+                    guard let now = self.jobs[job] else { continue }
+                    // Its rounds, for its graph: asked for when a round has ended since, and once more
+                    // when the job is over.
+                    let drawn = self.rounds[job]
+                    if now.isOver || drawn?.rounds.count != now.roundsDone || drawn?.rounds.last?.agents == nil {
+                        if let rounds = try? await self.client.rounds(of: job) { self.rounds[job] = rounds }
                     }
+                    if now.isOver { self.settled.insert(job) }
                 }
                 if !anyOpen {
                     self.watching = nil
