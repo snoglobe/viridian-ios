@@ -159,11 +159,39 @@ func icon(into file: URL) throws {
 
 struct MacApp: App {
     @State private var app = CommandLine.arguments.contains("--demo") ? Demo.app() : AppModel()
+    /// Whether the pane is shown beside the conversation: the same word the window itself keeps.
+    @AppStorage("pane.shown") private var pane = true
+
+    /// The conversation that is open, if it is one that can still be closed.
+    private var open: Conversation? {
+        app.conversations.first { $0.id == app.opened && $0.isOpen }
+    }
 
     var body: some Scene {
         WindowGroup("Viridian") {
             Root(app: app)
-                .frame(minWidth: 466, idealWidth: 951, minHeight: 600, idealHeight: 669)
+                .frame(minWidth: 760, idealWidth: 1180, minHeight: 520, idealHeight: 760)
+        }
+        // What an iPhone keeps in its bars' overflow is in a Mac's menus, each with its keys.
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Conversation") { app.beginAndOpen() }
+                    .keyboardShortcut("n")
+                    .disabled(!app.isSignedIn)
+                Button("Close Conversation") {
+                    if let open { Task { await app.close(open) } }
+                }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+                .disabled(open == nil)
+            }
+            CommandGroup(after: .sidebar) {
+                Button(pane ? "Hide Progress" : "Show Progress") { pane.toggle() }
+                    .keyboardShortcut("0", modifiers: [.command, .option])
+            }
+            CommandGroup(after: .appSettings) {
+                Button("Sign Out") { app.signOut() }
+                    .disabled(!app.isSignedIn)
+            }
         }
     }
 }

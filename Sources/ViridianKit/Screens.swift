@@ -29,6 +29,14 @@ struct Composer: View {
                 .focused($typing)
                 .disabled(!model.canSay)
                 .padding(.vertical, 8)
+                #if os(macOS)
+                // Return says it, as in every Mac app that has a message to send; Option-Return is a new line.
+                .onSubmit {
+                    guard model.canSay, !model.sending, !empty else { return }
+                    let words = model.draft
+                    Task { await model.say(words) }
+                }
+                #endif
             if model.transcript.working && empty {
                 Button {
                     Task { await model.stop() }
@@ -204,11 +212,15 @@ public struct ConversationScreen: View {
                             withAnimation { pane.toggle() }
                         }
                     }
-                    // Seldom wanted: the system's own overflow holds it.
+                    // Seldom wanted: the system's own overflow holds it. A Mac has no overflow, and puts
+                    // what is second in the middle of its bar: there it is in the menus, and on the
+                    // conversation's row.
+                    #if !os(macOS)
                     ToolbarItem(placement: .secondaryAction) {
                         Button("Close Conversation", systemImage: "xmark.circle", role: .destructive, action: close)
                             .disabled(!model.canSay)
                     }
+                    #endif
                 }
         }
         // One agent of a job, read: what it changed, and what it did.
@@ -424,7 +436,13 @@ public struct ConversationsList: View {
             group("Closed", those { !$0.isOpen }, $closedShown)
         }
         .listStyle(.sidebar)
+        // On a Mac in the sidebar itself: left to the system it is in the window's bar, at the far end,
+        // which is over the pane.
+        #if os(macOS)
+        .searchable(text: $sought, placement: .sidebar, prompt: "Search")
+        #else
         .searchable(text: $sought, prompt: "Search Conversations")
+        #endif
         .overlay {
             if app.conversations.isEmpty && !app.loading {
                 ContentUnavailableView {
@@ -443,11 +461,13 @@ public struct ConversationsList: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("New Conversation", systemImage: "square.and.pencil") { app.beginAndOpen() }
             }
+            #if !os(macOS)
             ToolbarItem(placement: .secondaryAction) {
                 Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                     app.signOut()
                 }
             }
+            #endif
         }
     }
 
@@ -465,6 +485,13 @@ public struct ConversationsList: View {
                     .swipeActions {
                         if conversation.isOpen {
                             Button("Close", systemImage: "xmark.circle", role: .destructive) {
+                                Task { await app.close(conversation) }
+                            }
+                        }
+                    }
+                    .contextMenu {
+                        if conversation.isOpen {
+                            Button("Close Conversation", systemImage: "xmark.circle", role: .destructive) {
                                 Task { await app.close(conversation) }
                             }
                         }
