@@ -208,7 +208,7 @@ public struct Transcript: Equatable, Sendable {
             default:
                 machine = "asleep"
                 working = false
-                note(event, event.why.map { "Machine stopped: \($0)" } ?? "Machine stopped unexpectedly.", problem: true)
+                note(event, "Machine stopped unexpectedly. Send a message to restart it.", problem: true)
             }
         case "title":
             if let title = event.title, self.title.isEmpty { self.title = title }

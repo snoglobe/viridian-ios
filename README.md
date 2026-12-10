@@ -13,14 +13,19 @@ December 2026):
   Duo's outer display) there is one thing at a time: the conversations, then one of them, with
   its pane as a sheet. Where it is regular (a Duo opened) the three are side by side: the
   conversations, the one that is open, and its pane. Each of the two at the sides is folded
-  away and brought back by its owner (the system's own button for the conversations; for the
-  pane a button in its own bar, and one in the conversation's bar while it is away), and stays
+  away and brought back by its owner (the system's own button for the conversations, and one
+  button in the conversation's bar for the pane, which shows it and puts it away), and stays
   as they left it the next time. Its owner asked for that, with T3 Code on a Duo as the
   example: the list beside the open conversation.
-- **The pane is on the conversation's navigation stack, not in it**, and has a stack of its
-  own. In it, the conversation's bar runs on over the pane, which then begins under a band of
-  nothing; on it, the pane has the whole height, and its title and its button are in a bar of
-  the system's that lines them up with its list.
+- **The pane is on the whole of the navigation and in none of it.** An inspector in a
+  navigation stack, or in a split view's column, lies under that one's bar: it begins lower as
+  the bar grows (an empty band over it while the conversation is at its top), and a title or
+  a toolbar said in it goes to that bar (the conversation was called "Progress", and had two
+  buttons alike). So beside the conversation it is a plain list with no bar, title or button
+  of its own, on the split view; and where there is no room beside it, it is a sheet of its
+  own, with its title and the button that closes it in the sheet's own bar. The one button
+  that shows it is a column's sign where it is a column and an information sign where it is a
+  sheet. All of that was found on the phone, on 2026-12-10.
 - **The conversations are grouped by how they stand** (a machine awake, asleep, closed), each
   group folded away or not, and searched.
 - **With the system's own containers**: a navigation split view, an inspector for the pane,

@@ -95,7 +95,7 @@ func events(_ json: String) throws -> [Event] {
         if case .note(let note) = item, note.isProblem { return note.text }
         return nil
     }
-    #expect(problems == ["Error: the model did not answer", "Machine stopped: its machine was taken"])
+    #expect(problems == ["Error: the model did not answer", "Machine stopped unexpectedly. Send a message to restart it."])
     #expect(transcript.closed && !transcript.working && transcript.machine == "asleep")
 }
 

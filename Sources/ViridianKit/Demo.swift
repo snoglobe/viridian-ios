@@ -38,8 +38,6 @@ public enum Demo {
         return (try? JSONDecoder().decode([Job].self, from: Data(json.utf8))) ?? []
     }
 
-    public static let lines = ["job_d66b3f0a1c2e4f5a6b7": "round 3: 4 agents from 9c1e44d07a"]
-
     /// The job's two rounds that are over: in the first an agent's change was kept, one agent changed
     /// nothing and one broke the eval; in the second another's was kept, and one made it much worse.
     public static func rounds() -> [JobRounds] {
@@ -84,7 +82,7 @@ public enum Demo {
     }
 
     @MainActor public static func conversation() -> ConversationModel {
-        ConversationModel(demo: events(), jobs: jobs(), lines: lines, rounds: rounds(), agents: agents())
+        ConversationModel(demo: events(), jobs: jobs(), rounds: rounds(), agents: agents())
     }
 
     /// The app with made-up conversations: one at work, one that sleeps, one that is closed, one just begun.
@@ -102,7 +100,7 @@ public enum Demo {
             about("cnv_new", "", "open", "asleep", ago: 5),
         ]
         let working = ConversationModel(
-            demo: events(), jobs: jobs(), lines: lines, about: listed[0], rounds: rounds(), agents: agents())
+            demo: events(), jobs: jobs(), about: listed[0], rounds: rounds(), agents: agents())
         let fresh = ConversationModel(demo: [], about: listed[3])
         let made = AppModel(demo: listed, models: [working, fresh])
         made.opened = selected

@@ -234,7 +234,6 @@ public final class ConversationModel: Identifiable {
     public private(set) var conversation: Conversation
     public private(set) var transcript = Transcript()
     public private(set) var jobs: [String: Job] = [:]
-    public private(set) var lastLine: [String: String] = [:]
     /// Each job's rounds as its graph is drawn of them.
     public private(set) var rounds: [String: JobRounds] = [:]
     /// The dot of a job's graph that was chosen, while its agent is read.
@@ -262,7 +261,7 @@ public final class ConversationModel: Identifiable {
 
     /// For looking at the app with made-up data: a conversation that is what these events come to.
     public convenience init(
-        demo events: [Event], jobs: [Job] = [], lines: [String: String] = [:], about: Conversation? = nil,
+        demo events: [Event], jobs: [Job] = [], about: Conversation? = nil,
         rounds: [JobRounds] = [], agents: [AgentPick: AgentRead] = [:]
     ) {
         let about = about ?? Conversation(
@@ -272,7 +271,6 @@ public final class ConversationModel: Identifiable {
         self.madeUp = true
         transcript.apply(events)
         self.jobs = Dictionary(uniqueKeysWithValues: jobs.map { ($0.id, $0) })
-        self.lastLine = lines
         self.rounds = Dictionary(uniqueKeysWithValues: rounds.map { ($0.jobId, $0) })
         for (pick, read) in agents {
             readings[pick.id] = AgentReading(pick: pick, madeUp: read)
@@ -366,9 +364,6 @@ public final class ConversationModel: Identifiable {
                         if let now = try? await self.client.job(job) {
                             self.jobs[job] = now
                             anyOpen = anyOpen || !now.isOver
-                        }
-                        if let lines = try? await self.client.lines(of: job, after: 0), let last = lines.last {
-                            self.lastLine[job] = last.message
                         }
                     }
                     guard let now = self.jobs[job] else { continue }

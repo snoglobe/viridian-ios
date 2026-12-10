@@ -56,9 +56,10 @@ func snapshot(into directory: URL) throws {
     // An iPhone Duo opened (its inner display), both ways up: the conversations beside the one that is open,
     // and its pane beside that. The display's size in points is as one source has it; nothing in the app
     // goes by it.
-    let open: [(String, CGSize)] = [
-        ("duo-open-sideways", CGSize(width: 951, height: 669)),
-        ("duo-open-upright", CGSize(width: 669, height: 951)),
+    // Upright there is room for two of the three: here the conversation alone, its pane put away.
+    let open: [(String, CGSize, Bool)] = [
+        ("duo-open-sideways", CGSize(width: 951, height: 669), true),
+        ("duo-open-upright", CGSize(width: 669, height: 951), false),
     ]
     // Closed (its outer display), where one thing is shown at a time: the list, and then a conversation,
     // with its pane as a sheet that is not drawn here. A Mac's split view does not fold into one column
@@ -66,16 +67,16 @@ func snapshot(into directory: URL) throws {
     let closed = CGSize(width: 466, height: 678)
     for dark in [false, true] {
         let shade = dark ? "-dark" : ""
-        for (name, size) in open {
-            // With the conversations folded away: the one that is open and its pane.
+        for (name, size, pane) in open {
+            // With the conversations folded away: the one that is open, and its pane where there is room.
             try picture(
-                Root(app: Demo.app(selecting: "cnv_demo"), showing: .detailOnly), size: size, dark: dark,
+                Root(app: Demo.app(selecting: "cnv_demo"), showing: .detailOnly, pane: pane), size: size, dark: dark,
                 into: directory.appendingPathComponent("\(name)\(shade).png"))
         }
         // All three side by side, as an opened Duo has them sideways. Wider here than a Duo is: a Mac's
         // columns will not go as narrow as an iPhone's, and a window that cannot hold them cannot be drawn.
         try picture(
-            Root(app: Demo.app(selecting: "cnv_demo"), showing: .all), size: CGSize(width: 1240, height: 669),
+            Root(app: Demo.app(selecting: "cnv_demo"), showing: .all, pane: true), size: CGSize(width: 1240, height: 669),
             dark: dark, into: directory.appendingPathComponent("three-side-by-side\(shade).png"))
         // In light only: a bare stack's background is not drawn dark from a window that is never shown.
         guard !dark else { continue }

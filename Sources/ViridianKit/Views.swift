@@ -19,12 +19,35 @@ enum Look {
         #endif
     }
 
-    /// What a plain screen lies on.
-    static var plain: Color {
+    // What a sheet lies on, said outright so that it is the same at every height: a step up from what is
+    // behind it, as the system's own sheets are, in dark as in light.
+
+    /// A sheet of things to read.
+    static var sheet: Color {
         #if os(iOS)
-        Color(uiColor: .systemBackground)
+        Color(
+            uiColor: UIColor(dynamicProvider: { traits in
+                traits.userInterfaceStyle == .dark ? UIColor.secondarySystemBackground : UIColor.systemBackground
+            }))
         #else
-        Color(nsColor: .textBackgroundColor)
+        Color(nsColor: .windowBackgroundColor)
+        #endif
+    }
+
+    /// A sheet with a grouped list in it, and the list's rows on it.
+    static var sheetGrouped: Color {
+        #if os(iOS)
+        Color(uiColor: .secondarySystemBackground)
+        #else
+        Color(nsColor: .windowBackgroundColor)
+        #endif
+    }
+
+    static var sheetRow: Color {
+        #if os(iOS)
+        Color(uiColor: .tertiarySystemBackground)
+        #else
+        Color(nsColor: .controlBackgroundColor)
         #endif
     }
 }
@@ -265,10 +288,7 @@ public struct TranscriptRows: View {
         LazyVStack(alignment: .leading, spacing: 14) {
             BlockRows(blocks: Block.of(transcript.items)) { id in
                 // A job is shown as its graph where the agent sent it in, without anybody asking for it.
-                JobCard(
-                    id: id, job: model.jobs[id], rounds: model.rounds[id], line: model.lastLine[id],
-                    chosen: model.reading
-                ) { pick in
+                JobCard(id: id, job: model.jobs[id], rounds: model.rounds[id], chosen: model.reading) { pick in
                     model.reading = pick
                 }
                 .padding(14)
@@ -292,10 +312,13 @@ public struct PaneSections: View {
     let model: ConversationModel
     /// What a dot of a job's graph does when it is chosen here.
     let open: (AgentPick) -> Void
+    /// What its rows lie on, where that is said: in a sheet. Else the list's own.
+    let rows: Color?
 
-    public init(model: ConversationModel, open: ((AgentPick) -> Void)? = nil) {
+    public init(model: ConversationModel, open: ((AgentPick) -> Void)? = nil, rows: Color? = nil) {
         self.model = model
         self.open = open ?? { pick in model.reading = pick }
+        self.rows = rows
     }
 
     private var transcript: Transcript { model.transcript }
@@ -323,6 +346,7 @@ public struct PaneSections: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .listRowBackground(rows)
         if !transcript.plan.isEmpty {
             Section("Plan") {
                 ForEach(Array(transcript.plan.enumerated()), id: \.offset) { _, entry in
@@ -334,17 +358,19 @@ public struct PaneSections: View {
                     }
                 }
             }
+            .listRowBackground(rows)
         }
         if !transcript.jobs.isEmpty {
             Section("Jobs") {
                 ForEach(transcript.jobs, id: \.self) { id in
                     JobCard(
-                        id: id, job: model.jobs[id], rounds: model.rounds[id], line: model.lastLine[id],
-                        chosen: model.reading, height: 170, open: open
+                        id: id, job: model.jobs[id], rounds: model.rounds[id], chosen: model.reading, height: 170,
+                        open: open
                     )
                     .padding(.vertical, 4)
                 }
             }
+            .listRowBackground(rows)
         }
         Section("Usage") {
             LabeledContent("Cost", value: transcript.cost ?? "$0.00")
@@ -355,6 +381,7 @@ public struct PaneSections: View {
                 }
             }
         }
+        .listRowBackground(rows)
         Section("Activity") {
             let calls = Array(transcript.toolCalls.reversed().prefix(40))
             if calls.isEmpty {
@@ -376,6 +403,7 @@ public struct PaneSections: View {
                 }
             }
         }
+        .listRowBackground(rows)
     }
 
     private var machine: (word: String, colour: Color) {

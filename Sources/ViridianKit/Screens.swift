@@ -109,65 +109,72 @@ struct ChatColumn: View {
     }
 }
 
-/// The pane: now, the plan, the jobs, what it used, what it did. A list of the system's own, grouped, in a
-/// navigation stack of its own: its title and the button that puts it away are in the system's bar, which
-/// lines them up with the list and leaves no band of nothing over them.
-struct PaneList: View {
+/// The pane beside the conversation: now, the plan, the jobs, what it used, what it did. A list of the
+/// system's own, grouped, and nothing else: no bar, no title and no button of its own. What an inspector's
+/// content says of a title or a toolbar goes to the bar of whatever it is on, and not to one of its own.
+struct PaneColumn: View {
     let model: ConversationModel
     let open: (AgentPick) -> Void
-    /// Whether it is a sheet over the conversation, and not a column beside it.
-    let over: Bool
-    let fold: () -> Void
+
+    var body: some View {
+        List {
+            PaneSections(model: model, open: open)
+        }
+        #if os(iOS)
+        .listStyle(.insetGrouped)
+        #endif
+    }
+}
+
+/// The pane over the conversation, where there is no room beside it: a sheet of its own, with its title and
+/// the button that closes it in its own bar, on one background at every height.
+struct PaneSheet: View {
+    let model: ConversationModel
+    let open: (AgentPick) -> Void
+    let close: () -> Void
 
     var body: some View {
         NavigationStack {
             List {
-                PaneSections(model: model, open: open)
+                PaneSections(model: model, open: open, rows: Look.sheetRow)
             }
             #if os(iOS)
             .listStyle(.insetGrouped)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            .scrollContentBackground(.hidden)
             .navigationTitle("Progress")
             .toolbar {
-                if over {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close", systemImage: "xmark", action: fold)
-                    }
-                } else {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Hide Progress", systemImage: "sidebar.trailing", action: fold)
-                    }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark", action: close)
                 }
             }
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        // Said outright, and the rows' with it: left to the system, a sheet is see-through half-way up and
+        // solid at the top, and changes from one to the other at a stroke.
+        .presentationBackground(Look.sheetGrouped)
     }
 }
 
-/// A conversation on screen, in a navigation stack of its own, with its pane as an inspector: beside it
-/// where the width is regular, a sheet over it where it is compact. The system says which, and makes room
-/// for a fold.
-///
-/// The inspector is on the stack and not in it. In it, the conversation's bar runs on over the pane and the
-/// pane begins under a band of nothing; on it, the pane has the whole height and a bar of its own.
+/// A conversation on screen, in a navigation stack of its own. Its pane is not here: it is beside the whole
+/// of the navigation, or a sheet over it, and whoever has both shows it. What is here is the one button
+/// that shows it and puts it away.
 public struct ConversationScreen: View {
     @Bindable var model: ConversationModel
+    /// Whether the pane is shown, wherever it is.
+    @Binding var pane: Bool
     let close: () -> Void
     @Environment(\.horizontalSizeClass) private var width
-    /// Whether the pane is shown beside the conversation, where there is room: it is, until its owner folds
-    /// it away, and as they left it the next time.
-    @AppStorage("pane.shown") private var paneBeside = true
-    /// Whether the pane is shown as a sheet, where there is none: it is not, until its owner asks for it.
-    @State private var paneOver = false
 
-    public init(model: ConversationModel, close: @escaping () -> Void = {}) {
+    public init(model: ConversationModel, pane: Binding<Bool> = .constant(false), close: @escaping () -> Void = {}) {
         self.model = model
+        self._pane = pane
         self.close = close
     }
 
-    private var beside: Bool { width == .regular }
-
-    /// How the conversation stands, in a few words: under its title.
+    /// How the conversation stands, in a word: under its title.
     private var standing: String {
         let transcript = model.transcript
         if transcript.closed || !model.canSay { return "Closed" }
@@ -178,30 +185,8 @@ public struct ConversationScreen: View {
         }
     }
 
-    private var paneShown: Binding<Bool> {
-        Binding(
-            get: { beside ? paneBeside : paneOver },
-            set: { shown in
-                if beside { paneBeside = shown } else { paneOver = shown }
-            })
-    }
-
     private var reading: Binding<Bool> {
         Binding(get: { model.reading != nil }, set: { shown in if !shown { model.reading = nil } })
-    }
-
-    /// A dot chosen in the pane. Where the pane is a sheet itself it goes first: one sheet at a time, and
-    /// whoever closes the agent's is back at the conversation.
-    private func read(_ pick: AgentPick) {
-        guard !beside, paneOver else {
-            model.reading = pick
-            return
-        }
-        paneOver = false
-        Task {
-            try? await Task.sleep(for: .milliseconds(450))
-            model.reading = pick
-        }
     }
 
     public var body: some View {
@@ -212,12 +197,11 @@ public struct ConversationScreen: View {
                 // Large, and in line with the buttons beside it: read at a glance, and no room given up for it.
                 .toolbarTitleDisplayMode(.inlineLarge)
                 .toolbar {
-                    // What brings the pane back, while it is away: shown, the pane has its own button to go.
-                    if !paneShown.wrappedValue {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button("Progress", systemImage: "sidebar.trailing") {
-                                withAnimation { paneShown.wrappedValue = true }
-                            }
+                    // The one button for the pane, always here: it shows it and puts it away. A column at
+                    // the side where there is room for one, and a sheet where there is not, each by its own sign.
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Progress", systemImage: width == .regular ? "sidebar.trailing" : "info.circle") {
+                            withAnimation { pane.toggle() }
                         }
                     }
                     // Seldom wanted: the system's own overflow holds it.
@@ -227,23 +211,10 @@ public struct ConversationScreen: View {
                     }
                 }
         }
-        .inspector(isPresented: paneShown) {
-            PaneList(model: model, open: read, over: !beside) {
-                withAnimation { paneShown.wrappedValue = false }
-            }
-            .inspectorColumnWidth(min: 240, ideal: 300, max: 400)
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            // One background at every height: left to the system, a sheet is see-through half-way up
-            // and solid at the top, and changes from one to the other at a stroke.
-            .presentationBackground(Look.grouped)
-        }
         // One agent of a job, read: what it changed, and what it did.
         .sheet(isPresented: reading) {
             AgentSheet(model: model)
         }
-        // Closed to the outer display, a pane that was beside the conversation is not thrown over it.
-        .onChange(of: width) { paneOver = false }
         .onAppear { model.follow() }
         .onDisappear { model.stopFollowing() }
     }
@@ -308,17 +279,58 @@ public struct Conversations: View {
     @Bindable var app: AppModel
     /// Whether the conversations are shown beside the one that is open: as their owner left it, kept between launches.
     @AppStorage("conversations.shown") private var listShown = true
+    /// Whether the pane is shown beside the conversation, where there is room: it is, until its owner puts
+    /// it away, and as they left it the next time.
+    @AppStorage("pane.shown") private var paneBeside = true
+    /// Whether the pane is shown as a sheet, where there is none: it is not, until its owner asks for it.
+    @State private var paneOver = false
+    @Environment(\.horizontalSizeClass) private var width
     private let fixed: NavigationSplitViewVisibility?
+    private let fixedPane: Bool?
 
-    public init(app: AppModel, showing columns: NavigationSplitViewVisibility? = nil) {
+    /// - Parameters:
+    ///   - columns: which columns are shown, where that is not their owner's to say: for a drawing.
+    ///   - pane: whether the pane is shown beside the conversation, likewise.
+    public init(app: AppModel, showing columns: NavigationSplitViewVisibility? = nil, pane: Bool? = nil) {
         self.app = app
         self.fixed = columns
+        self.fixedPane = pane
     }
 
     private var columns: Binding<NavigationSplitViewVisibility> {
         Binding(
             get: { fixed ?? (listShown ? .all : .detailOnly) },
             set: { listShown = $0 != .detailOnly })
+    }
+
+    private var beside: Bool { width == .regular }
+
+    /// The conversation that is open, if one is.
+    private var open: ConversationModel? {
+        app.conversations.first { $0.id == app.opened }.map { app.model(for: $0) }
+    }
+
+    /// Whether the pane is shown, wherever it is: what the conversation's one button for it turns.
+    private var pane: Binding<Bool> {
+        Binding(
+            get: { beside ? paneBeside : paneOver },
+            set: { shown in
+                if beside { paneBeside = shown } else { paneOver = shown }
+            })
+    }
+
+    /// A dot chosen in the pane. Where the pane is a sheet it goes first: one sheet at a time, and whoever
+    /// closes the agent's is back at the conversation.
+    private func read(_ pick: AgentPick, in model: ConversationModel) {
+        guard !beside, paneOver else {
+            model.reading = pick
+            return
+        }
+        paneOver = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            model.reading = pick
+        }
     }
 
     public var body: some View {
@@ -329,8 +341,8 @@ public struct Conversations: View {
                 #endif
         } detail: {
             if let conversation = app.conversations.first(where: { $0.id == app.opened }) {
-                // A conversation brings its own navigation stack, with its pane beside that.
-                ConversationScreen(model: app.model(for: conversation)) {
+                // A conversation brings its own navigation stack.
+                ConversationScreen(model: app.model(for: conversation), pane: pane) {
                     Task { await app.close(conversation) }
                 }
                 // Another conversation is another screen, with its own pane and its own place.
@@ -350,6 +362,32 @@ public struct Conversations: View {
         // Beside the conversation, and not over it: the conversations stay in view while one is open, until
         // their owner folds them away with the system's own button, which brings them back too.
         .navigationSplitViewStyle(.balanced)
+        // The pane, on the whole of the navigation and in none of it: a column of the full height, under no
+        // bar. In a navigation stack or a split view's column it lies under that one's bar, and begins
+        // lower as the bar grows.
+        .inspector(
+            isPresented: Binding(
+                get: { beside && (fixedPane ?? paneBeside) && open != nil },
+                // Only its owner puts it away: not the display being closed, which hides it for a while.
+                set: { shown in if beside { paneBeside = shown } })
+        ) {
+            if let open {
+                PaneColumn(model: open) { read($0, in: open) }
+                    .inspectorColumnWidth(min: 240, ideal: 300, max: 400)
+            }
+        }
+        // Where there is no room beside it, a sheet of its own.
+        .sheet(isPresented: Binding(get: { !beside && paneOver && open != nil }, set: { paneOver = $0 })) {
+            if let open {
+                PaneSheet(model: open) {
+                    read($0, in: open)
+                } close: {
+                    paneOver = false
+                }
+            }
+        }
+        // Closed to the outer display, a pane that was beside the conversation is not thrown over it.
+        .onChange(of: width) { paneOver = false }
         .task { await app.refresh() }
     }
 }
@@ -601,16 +639,18 @@ public struct SignIn: View {
 public struct Root: View {
     @Bindable var app: AppModel
     private let columns: NavigationSplitViewVisibility?
+    private let pane: Bool?
 
-    public init(app: AppModel, showing columns: NavigationSplitViewVisibility? = nil) {
+    public init(app: AppModel, showing columns: NavigationSplitViewVisibility? = nil, pane: Bool? = nil) {
         self.app = app
         self.columns = columns
+        self.pane = pane
     }
 
     public var body: some View {
         Group {
             if app.isSignedIn {
-                Conversations(app: app, showing: columns)
+                Conversations(app: app, showing: columns, pane: pane)
             } else {
                 SignIn(app: app)
             }

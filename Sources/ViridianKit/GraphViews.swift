@@ -183,7 +183,6 @@ struct JobCard: View {
     let id: String
     let job: Job?
     let rounds: JobRounds?
-    let line: String?
     /// The agent that is being read, if one of this job's is.
     let chosen: AgentPick?
     /// How high the graph is drawn: lower in the pane than in a conversation.
@@ -259,12 +258,6 @@ struct JobCard: View {
                 open(AgentPick(job: id, round: dot.round, agent: dot.agent))
             }
             .frame(height: height)
-            if let line, !line.isEmpty, job?.isOver != true {
-                Text(line.trimmingCharacters(in: .whitespaces))
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
         }
     }
 }
@@ -561,6 +554,6 @@ public struct AgentSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         // One background at every height, as the pane's sheet has: none that changes as it is pulled up.
-        .presentationBackground(Look.plain)
+        .presentationBackground(Look.sheet)
     }
 }

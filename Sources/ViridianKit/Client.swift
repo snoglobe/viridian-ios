@@ -73,11 +73,6 @@ public struct Job: Codable, Hashable, Identifiable, Sendable {
     public var isOver: Bool { state != "queued" && state != "running" }
 }
 
-public struct JobLine: Codable, Hashable, Sendable {
-    public var n: Int
-    public var message: String
-}
-
 /// A job's rounds as a graph is drawn of them: the score each began from, each agent's score, and whose
 /// change was kept (`GET /v1/jobs/{id}/rounds`).
 public struct JobRounds: Codable, Hashable, Sendable {
@@ -378,12 +373,6 @@ public struct Client: Sendable {
     public func job(_ id: String) async throws -> Job {
         struct Answer: Decodable { var job: Job }
         return try decoded(Answer.self, try await request("GET", "v1/jobs/\(id)")).job
-    }
-
-    public func lines(of job: String, after: Int) async throws -> [JobLine] {
-        struct Answer: Decodable { var events: [JobLine] }
-        let data = try await request("GET", "v1/jobs/\(job)/events", query: ["after": String(after)])
-        return try decoded(Answer.self, data).events
     }
 
     public func rounds(of job: String) async throws -> JobRounds {
