@@ -373,9 +373,9 @@ public final class ConversationModel: Identifiable {
                     }
                     guard let now = self.jobs[job] else { continue }
                     // Its rounds, for its graph: asked for when a round has ended since, and once more
-                    // when the job is over.
-                    let drawn = self.rounds[job]
-                    if now.isOver || drawn?.rounds.count != now.roundsDone || drawn?.rounds.last?.agents == nil {
+                    // when the job is over. The service has a round's agents by the time it says the
+                    // round is over, so nothing is asked for twice to get them.
+                    if now.isOver || self.rounds[job]?.rounds.count != now.roundsDone {
                         if let rounds = try? await self.client.rounds(of: job) { self.rounds[job] = rounds }
                     }
                     if now.isOver { self.settled.insert(job) }
