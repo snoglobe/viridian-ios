@@ -106,6 +106,15 @@ website's page for that, and its user lets it in there, signed in with Google, G
 a mailed code as they are used to), with a code that is mailed, or with a key of an
 account's.
 
+## On a Mac
+
+The same app runs on a Mac: `Sources/ViridianMac` is the few lines that make it one there, and
+`Mac/make_app.sh` builds it for release and puts it together as `Viridian.app` (and a zip of
+it) with the command line tools alone. It is signed by nobody, so on a Mac other than the one
+it was built on its owner has to say once that it may run (System Settings, Privacy &
+Security, Open Anyway). It needs macOS 26, and is built for the Mac it is built on: Apple
+silicon here. Through TestFlight, signed, as the iPhone app is: not done yet.
+
 ## On an iPhone
 
 `App/` is the few lines that make it an app, its icon and its colour; `project.yml` says the

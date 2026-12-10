@@ -632,7 +632,12 @@ public struct SignIn: View {
         }
     }
 
+    /// What the website calls this sign-in, where its user lets it in.
+    #if os(macOS)
+    static let device = "Viridian for Mac"
+    #else
     static let device = "Viridian for iPhone"
+    #endif
 }
 
 /// The app: signing in, or the conversations.
