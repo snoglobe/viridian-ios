@@ -25,7 +25,8 @@ struct Composer: View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(model.canSay ? "Message" : "Conversation closed", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
-                .lineLimit(1...8)
+                .font(Look.text)
+                .lineLimit(Self.lines)
                 .focused($typing)
                 .disabled(!model.canSay)
                 .padding(.vertical, 8)
@@ -61,9 +62,39 @@ struct Composer: View {
         .padding(.leading, 16)
         .padding(.trailing, 6)
         .padding(.vertical, 5)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
-        .contentShape(.rect(cornerRadius: 24))
+        .modifier(Boxed())
+        .contentShape(.rect(cornerRadius: Boxed.corner))
         .onTapGesture { typing = true }
+    }
+
+    /// How many lines the box has room for: on a Mac two at the least, where one is a slot across a window.
+    private static var lines: ClosedRange<Int> {
+        #if os(macOS)
+        2...12
+        #else
+        1...8
+        #endif
+    }
+
+    /// What the box is made of. On an iPhone glass, which floats over the conversation. On a Mac a raised
+    /// field: the fill the conversation's own groups have, and a line round it. Glass there came out darker
+    /// than the window, a slot and not a field.
+    private struct Boxed: ViewModifier {
+        #if os(macOS)
+        static let corner: CGFloat = 16
+        #else
+        static let corner: CGFloat = 24
+        #endif
+
+        func body(content: Content) -> some View {
+            #if os(macOS)
+            content
+                .background(.fill.tertiary, in: .rect(cornerRadius: Self.corner))
+                .overlay { RoundedRectangle(cornerRadius: Self.corner).strokeBorder(.separator) }
+            #else
+            content.glassEffect(.regular.interactive(), in: .rect(cornerRadius: Self.corner))
+            #endif
+        }
     }
 
     private func glyph(_ name: String, on ground: Color, ink: Color) -> some View {
@@ -93,7 +124,11 @@ struct ChatColumn: View {
                     .padding(.vertical, 12)
                 Color.clear.frame(height: 1).id("end")
             }
-            .defaultScrollAnchor(.bottom)
+            // A long conversation opens at its end and stays there as it grows; a short one begins at the
+            // top, under its title, and does not hang at the bottom of an empty window.
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .defaultScrollAnchor(.top, for: .alignment)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: model.transcript.seq) {
                 withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo("end", anchor: .bottom) }

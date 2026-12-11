@@ -19,6 +19,55 @@ enum Look {
         #endif
     }
 
+    // What is read in a conversation and typed into it. On an iPhone the system's own sizes, which follow
+    // what its owner set. On a Mac a size up from them: there the system's body is for a window's
+    // furniture (13 points), and a column of it across a large window reads small.
+
+    /// What was said, by either side.
+    static var text: Font {
+        #if os(macOS)
+        .system(size: 15)
+        #else
+        .body
+        #endif
+    }
+
+    /// What the agent thought.
+    static var thought: Font {
+        #if os(macOS)
+        .system(size: 14)
+        #else
+        .callout
+        #endif
+    }
+
+    /// A command, a path: what a thing done is called by.
+    static var code: Font {
+        #if os(macOS)
+        .system(size: 12.5, design: .monospaced)
+        #else
+        .system(.footnote, design: .monospaced)
+        #endif
+    }
+
+    /// What a thing done printed.
+    static var printed: Font {
+        #if os(macOS)
+        .system(size: 12, design: .monospaced)
+        #else
+        .system(.caption, design: .monospaced)
+        #endif
+    }
+
+    /// A line that is neither said nor done.
+    static var note: Font {
+        #if os(macOS)
+        .system(size: 12.5)
+        #else
+        .footnote
+        #endif
+    }
+
     // What a sheet lies on, said outright so that it is the same at every height: a step up from what is
     // behind it, as the system's own sheets are, in dark as in light.
 
@@ -87,6 +136,7 @@ struct SaidRow: View {
 
     var body: some View {
         Text(said.text)
+            .font(Look.text)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .foregroundStyle(.white)
@@ -111,7 +161,7 @@ struct MessageRow: View {
 
     var body: some View {
         Text(marked)
-            .font(message.isThought ? .callout : .body)
+            .font(message.isThought ? Look.thought : Look.text)
             .italic(message.isThought)
             .foregroundStyle(message.isThought ? .secondary : .primary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -141,7 +191,7 @@ struct ToolRow: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 20)
                 Text(call.headline)
-                    .font(.system(.footnote, design: .monospaced))
+                    .font(Look.code)
                     .lineLimit(opened ? 6 : 1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
@@ -149,7 +199,7 @@ struct ToolRow: View {
             }
             if opened, !call.output.isEmpty {
                 Text(call.output.trimmingCharacters(in: .newlines))
-                    .font(.system(.caption, design: .monospaced))
+                    .font(Look.printed)
                     .foregroundStyle(.secondary)
                     .lineLimit(24)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -198,7 +248,7 @@ struct NoteRow: View {
 
     var body: some View {
         Text(note.text)
-            .font(.footnote)
+            .font(Look.note)
             .foregroundStyle(note.isProblem ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, alignment: .center)
@@ -297,7 +347,7 @@ public struct TranscriptRows: View {
             if transcript.working && transcript.doing == nil {
                 HStack(spacing: 8) {
                     Working()
-                    Text("Thinking").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Thinking").font(Look.note).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
             }
